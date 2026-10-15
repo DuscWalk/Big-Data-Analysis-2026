@@ -92,7 +92,7 @@ python -m movielens_agent session --session-id local-cli --title '课程治理�
 
 再从页面“历史会话”选择它，或打开 <http://127.0.0.1:8765/?session=local-cli>。创建新会话、刷新页面、切换任务不会隐式迁移任务。停止 API 不停止 worker/Hadoop；所有进程在各自终端 Ctrl-C 停止。worker 执行中停止后的处理见[任务指南](tasks-and-tools.md)。
 
-当前只有回环地址、同源检查和会话范围校验，**没有多用户登录或身份认证**；会话 ID 不是访问令牌。适用于可信本地开发，不能直接绑定公网。每个 catalog 只允许一个 API 进程和一个 worker，分别持有文件锁。
+应用使用回环地址、同源检查和会话范围校验，**没有内置多用户登录或身份隔离**；会话 ID 不是访问令牌。云端通过 SSH 隧道或带认证的 [HTTPS 反向代理](../deployment/public-access.md)接入，不能把 API 直接绑定公网。每个 catalog 只允许一个 API 进程和一个 worker，分别持有文件锁。
 
 ## 页面布局
 

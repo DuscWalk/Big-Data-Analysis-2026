@@ -136,7 +136,7 @@ python -m movielens_agent model-probe
 python -m movielens_agent serve --port 8765
 ```
 
-本地开发页面为 <http://127.0.0.1:8765>；云端演示通过 SSH 隧道访问 <http://127.0.0.1:18765/>，步骤见[演示说明](docs/iterations/01-governance/demo/演示说明.md)。模型解释失败时仍可读取实际产物；“受理”与“计算完成”是不同状态。应用监听回环地址，云端借助 SSH 控制接入；模型配置与历史会话在当前可信小组环境中共享。
+本地开发页面为 <http://127.0.0.1:8765>；云端演示可使用带认证的 [HTTPS 入口](docs/deployment/public-access.md)，或通过 SSH 隧道访问 <http://127.0.0.1:18765/>，步骤见[演示说明](docs/iterations/01-governance/demo/演示说明.md)。模型解释失败时仍可读取实际产物；“受理”与“计算完成”是不同状态。应用监听回环地址，云端借助 HTTPS 入口认证或 SSH 控制接入；模型配置与历史会话在当前可信小组环境中共享。
 
 ## 数据集说明
 
