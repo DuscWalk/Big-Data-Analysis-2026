@@ -1,5 +1,5 @@
 """Single independent worker; workflows plug in as handlers."""
-import fcntl
+from ..storage.locking import exclusive_lock
 from pathlib import Path
 import time
 
@@ -11,11 +11,12 @@ class ExternalStateUnknown(RuntimeError):
 
 
 class Worker:
-    def __init__(self, store: TaskStore, workflows: dict):
+    def __init__(self, store: TaskStore, workflows: dict, *, only_registered=False):
         self.store, self.workflows = store, workflows
+        self.only_registered = only_registered
 
     def run_once(self):
-        task = self.store.claim()
+        task = self.store.claim(tuple(self.workflows) if self.only_registered else None)
         if task is None:
             return False
         try:
@@ -33,9 +34,9 @@ class Worker:
     def run(self, once=False, poll_seconds=2):
         lock_path = Path(str(self.store.path) + ".worker.lock")
         lock_path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open("a") as lock:
+        with lock_path.open("a+") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                exclusive_lock(lock)
             except BlockingIOError as error:
                 raise RuntimeError("Another worker owns this database.") from error
             self.store.recover_interrupted()

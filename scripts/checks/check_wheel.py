@@ -9,7 +9,10 @@ def check(path):
         names = set(archive.namelist())
     required = {"movielens_agent/__init__.py", "movielens_agent/cli.py",
                 "movielens_agent/web/index.html", "movielens_agent/web/app.js",
-                "movielens_agent/web/manage.js", "movielens_agent/web/governance.js", "movielens_agent/web/app.css"}
+                "movielens_agent/web/manage.js", "movielens_agent/web/governance.js", "movielens_agent/web/app.css",
+                "movielens_agent/analysis/engine.py", "movielens_agent/tools/analysis.py",
+                "movielens_agent/analysis/uploads.py", "movielens_agent/web/analysis-workbench.js",
+                "movielens_agent/web/analysis-presentation.js", "movielens_agent/api/analysis_export.py"}
     missing = required - names
     forbidden = [name for name in names if Path(name).name.startswith(".env")
                  or name.endswith((".sqlite3", ".models.json"))

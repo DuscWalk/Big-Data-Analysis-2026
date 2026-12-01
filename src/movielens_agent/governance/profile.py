@@ -45,7 +45,10 @@ def _digest(value) -> str:
 
 
 def _stamp(info):
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    # Windows path.stat() exposes creation time here while fstat() can expose
+    # change time. They need not agree even on the same unchanged file.
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+            info.st_ctime_ns if os.name != "nt" else None)
 
 
 @dataclass(slots=True)

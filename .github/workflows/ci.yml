@@ -47,6 +47,8 @@ jobs:
           node --check src/movielens_agent/web/app.js
           node --check src/movielens_agent/web/manage.js
           node --check src/movielens_agent/web/governance.js
+          node --check src/movielens_agent/web/analysis-workbench.js
+          node --check src/movielens_agent/web/analysis-presentation.js
           git show --format= --check HEAD
       - name: Run small fixture tests without Hadoop or model credentials
         run: |

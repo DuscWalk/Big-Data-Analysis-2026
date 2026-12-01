@@ -1,17 +1,19 @@
 """Loopback-only application API and static frontend."""
 from contextlib import asynccontextmanager
-import fcntl
+from ..storage.locking import exclusive_lock
 from pathlib import Path
+import tempfile
 import time
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from ..agent.service import AgentService
 from ..agent.settings import Settings
@@ -23,6 +25,13 @@ from ..storage.catalog import DatasetCatalog
 from ..storage.conversations import ConversationBusy, ConversationConflict, ConversationStore
 from ..storage.tasks import TaskStore, file_digest, now
 from ..storage.governance_configs import ConfigurationConflict
+from ..tools.analysis import AnalysisRunInput
+from ..analysis.sources import AnalysisSources
+from ..analysis.results import AnalysisResult
+from ..analysis.config import AnalysisSelection
+from ..analysis.uploads import attach_source, import_zip, MAX_UPLOAD, attachment_state, DataPrerequisiteError
+from ..tools.registry import ToolRejected
+from .analysis_export import report_html
 
 
 class SessionInput(Contract):
@@ -50,6 +59,23 @@ class DefaultConfigurationInput(Contract):
 
 class RetryInput(Contract):
     request_id: str = Field(min_length=1, max_length=128)
+
+
+class AnalysisRequest(AnalysisRunInput):
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class AnalysisQuery(Contract):
+    operation: Literal["classification.decision_tree", "classification.svm", "clustering.kmeans", "clustering.dbscan", "reduction.pca", "reduction.svd"]
+    arguments: dict
+
+
+class AnalysisMessageInput(MessageInput):
+    analysis_selection: AnalysisSelection
+
+
+class AnalysisAttachment(Contract):
+    dataset_ref: ArtifactRef
 
 
 def public_task(task):
@@ -80,9 +106,9 @@ def create_app(settings=None, model=None):
     @asynccontextmanager
     async def lifespan(app):
         lock_path = Path(str(settings.catalog) + ".api.lock")
-        with lock_path.open("a") as lock:
+        with lock_path.open("a+") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                exclusive_lock(lock)
             except BlockingIOError as error:
                 raise RuntimeError("Another API process owns this catalog.") from error
             conversations.recover_interrupted_messages()
@@ -104,9 +130,9 @@ def create_app(settings=None, model=None):
             if origin != expected_origin:
                 return JSONResponse({"detail": "只接受同一页面来源的请求。"}, status_code=403)
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = (
+        response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-            "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -229,6 +255,7 @@ def create_app(settings=None, model=None):
 
     @app.post("/api/v1/sessions/{session_id}/messages")
     def message(session_id: str, body: MessageInput):
+        check_analysis_prerequisites(session_id)
         if not body.content.strip():
             raise HTTPException(422, "消息不能为空。")
         result = agent.respond(session_id, body.request_id, body.content, body.task_id,
@@ -245,12 +272,23 @@ def create_app(settings=None, model=None):
         return {"items": conversations.calls(session_id, message_id),
                 "models": conversations.model_calls(session_id, message_id)}
 
+    @app.get("/api/v1/sessions/{session_id}/messages/{message_id}/analysis-results.json")
+    def export_analysis_query(session_id: str, message_id: str):
+        records = []
+        for call in conversations.calls(session_id, message_id):
+            result = call.get("result") or {}
+            if call["tool_name"].startswith(("classification.", "clustering.", "reduction.")) and result.get("status") == "completed":
+                records.append({"operation": call["tool_name"], "arguments": call["arguments"], "value": result["data"]["value"]})
+        if not records:
+            raise HTTPException(409, "该消息没有已完成的分析查询结果。")
+        return JSONResponse({"analysis_results": records}, headers={"Content-Disposition": 'attachment; filename="analysis-results.json"'})
+
     @app.get("/api/v1/sessions/{session_id}/tasks")
     def list_tasks(session_id: str, offset: int = Query(0, ge=0, le=100000),
                    limit: int = Query(50, ge=1, le=100)):
         conversations.session(session_id)
         with tasks.connect() as conn:
-            rows = conn.execute("SELECT task_id,status,stage,error,created_at,updated_at FROM tasks "
+            rows = conn.execute("SELECT task_id,workflow,status,stage,error,created_at,updated_at FROM tasks "
                                 "WHERE session_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
                                 (session_id, limit + 1, offset)).fetchall()
         return {"items": [dict(row) for row in rows[:limit]], "has_more": len(rows) > limit}
@@ -301,7 +339,8 @@ def create_app(settings=None, model=None):
         return JSONResponse(result, status_code=503 if result["status"] == "failed" else 200)
 
     @app.get("/api/v1/sessions/{session_id}/artifacts/{artifact_id}/versions/{version}/download")
-    def download(session_id: str, artifact_id: str, version: str, file_name: str | None = None):
+    @app.get("/api/v1/sessions/{session_id}/artifacts/{artifact_id}/versions/{version}/files/{file_name}")
+    def download(session_id: str, artifact_id: str, version: str, file_name: str | None = None, view: bool = False):
         conversations.session(session_id)
         value = tasks.artifact(ArtifactRef(artifact_id=artifact_id, version=version), session_id)
         matching = [file for file in value["files"] if file_name is None or file["name"] == file_name]
@@ -311,7 +350,156 @@ def create_app(settings=None, model=None):
         path = Path(file["path"])
         if not path.is_file() or file_digest(path) != file["sha256"]:
             raise HTTPException(409, "产物文件缺失或内容已改变。")
-        return FileResponse(path, filename=file["name"], media_type="application/octet-stream")
+        media = {".svg": "image/svg+xml", ".json": "application/json", ".jsonl": "application/x-ndjson",
+                 ".md": "text/markdown", ".csv": "text/csv", ".zip": "application/zip"}.get(path.suffix.lower(), "application/octet-stream")
+        response = FileResponse(path, filename=file["name"], media_type=media,
+                            content_disposition_type="inline" if view and media == "image/svg+xml" else "attachment")
+        if view and media == "image/svg+xml":
+            response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+
+    def analysis_response(result):
+        if result.status in ("rejected", "failed"):
+            code = result.error.code
+            status = 404 if code == "ARTIFACT_NOT_FOUND" else 409 if code in ("ANALYSIS_NOT_READY", "DATA_UNAVAILABLE", "REQUEST_CONFLICT", "ARTIFACT_INVALID") else 422
+            raise HTTPException(status, {"code": code, "message": result.error.message})
+        return result.model_dump(mode="json")
+
+    @app.get("/api/v1/analysis/sources")
+    def analysis_sources():
+        return {"items": AnalysisSources(tasks.path).list()}
+
+    def failure_demo_path():
+        return settings.catalog.parent / "demos" / "iteration-02" / "missing-ratings.zip"
+
+    @app.get("/api/v1/analysis/failure-demos")
+    def failure_demos():
+        items = [{"demo_id": "missing-ratings", "label": "失败示例：缺少评分数据",
+                  "description": "缺少 ratings.jsonl · 用于演示前置数据检查",
+                  "file_name": "missing-ratings.zip"}] if failure_demo_path().is_file() else []
+        return {"items": items}
+
+    @app.get("/api/v1/analysis/failure-demos/{demo_id}/download")
+    def failure_demo_download(demo_id: str):
+        path = failure_demo_path()
+        if demo_id != "missing-ratings" or not path.is_file() or path.is_symlink():
+            raise HTTPException(404, "失败示例数据不存在。")
+        return FileResponse(path, filename="missing-ratings.zip", media_type="application/zip")
+
+    @app.post("/api/v1/sessions/{session_id}/analysis/attachments")
+    def attach_analysis_data(session_id: str, body: AnalysisAttachment):
+        conversations.session(session_id)
+        try:
+            value = attach_source(tasks, session_id, body.dataset_ref)
+            attachment_state(tasks, session_id, {"status": "ready", "source": value})
+            return value
+        except DataPrerequisiteError as error:
+            failure = {"code": error.code, "message": str(error)}
+            attachment_state(tasks, session_id, {"status": "rejected", "error": failure})
+            raise HTTPException(422, failure) from None
+        except (ValueError, OSError) as error:
+            failure = {"code": "DATA_UNAVAILABLE", "message": str(error)}
+            attachment_state(tasks, session_id, {"status": "rejected", "error": failure})
+            raise HTTPException(422, failure) from None
+
+    @app.post("/api/v1/sessions/{session_id}/analysis/uploads")
+    async def upload_analysis_data(session_id: str, request: Request):
+        conversations.session(session_id)
+        size = 0
+        try:
+            with tempfile.TemporaryFile() as archive:
+                async for block in request.stream():
+                    size += len(block)
+                    if size > MAX_UPLOAD:
+                        raise HTTPException(413, "压缩包不能超过 128 MB。")
+                    archive.write(block)
+                archive.seek(0)
+                value = await run_in_threadpool(import_zip, archive, tasks, session_id)
+                attachment_state(tasks, session_id, {"status": "ready", "source": value})
+                return value
+        except DataPrerequisiteError as error:
+            failure = {"code": error.code, "message": str(error)}
+            attachment_state(tasks, session_id, {"status": "rejected", "error": failure})
+            raise HTTPException(422, failure) from None
+        except (ValueError, OSError) as error:
+            failure = {"code": "DATA_PACKAGE_INVALID", "message": str(error)}
+            attachment_state(tasks, session_id, {"status": "rejected", "error": failure})
+            raise HTTPException(422, failure) from None
+
+    @app.get("/api/v1/sessions/{session_id}/analysis/attachment")
+    def current_analysis_attachment(session_id: str):
+        conversations.session(session_id)
+        return {"attachment": attachment_state(tasks, session_id)}
+
+    @app.delete("/api/v1/sessions/{session_id}/analysis/attachment")
+    def remove_analysis_attachment(session_id: str):
+        conversations.session(session_id)
+        attachment_state(tasks, session_id, {"status": "empty"})
+        return {"status": "empty"}
+
+    def check_analysis_prerequisites(session_id):
+        current = attachment_state(tasks, session_id)
+        if current and current["status"] == "rejected":
+            raise HTTPException(409, current["error"])
+
+    @app.post("/api/v1/sessions/{session_id}/analysis", status_code=202)
+    def submit_analysis(session_id: str, body: AnalysisRequest):
+        conversations.session(session_id)
+        check_analysis_prerequisites(session_id)
+        result = agent.registry.call("analysis.run", body.model_dump(mode="json", exclude={"request_id"}),
+            ToolContext(session_id=session_id, call_id="http-analysis", request_id=body.request_id))
+        return analysis_response(result)
+
+    @app.get("/api/v1/sessions/{session_id}/tasks/{task_id}/analysis")
+    def analysis_report(session_id: str, task_id: str):
+        conversations.session(session_id)
+        try:
+            result = AnalysisResult(tasks, task_id, session_id)
+            return {"report": result.report, "artifact_ref": result.artifact["ref"]}
+        except ToolRejected as error:
+            raise HTTPException(409, {"code": error.code, "message": str(error)}) from error
+
+    @app.get("/api/v1/sessions/{session_id}/tasks/{task_id}/analysis/report.html")
+    def readable_analysis_report(session_id: str, task_id: str, download: bool = False):
+        conversations.session(session_id)
+        try:
+            result = AnalysisResult(tasks, task_id, session_id)
+            # A literal file extension, accurate MIME type and explicit filename are
+            # all provided, including for embedded browsers' download handlers.
+            filename = "movielens-report-" + task_id[:12] + ".html"
+            return Response(report_html(result), media_type="text/html", headers={
+                "Content-Disposition": ("attachment" if download else "inline") + '; filename="' + filename + '"',
+                "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            })
+        except ToolRejected as error:
+            raise HTTPException(409, {"code": error.code, "message": str(error)}) from None
+
+    @app.post("/api/v1/sessions/{session_id}/analysis/query")
+    def analysis_query(session_id: str, body: AnalysisQuery):
+        conversations.session(session_id)
+        check_analysis_prerequisites(session_id)
+        result = agent.registry.call(body.operation, body.arguments,
+            ToolContext(session_id=session_id, call_id="http-analysis-query"))
+        return analysis_response(result)
+
+    @app.get("/api/v1/sessions/{session_id}/tasks/{task_id}/analysis/visualization")
+    def analysis_visualization(session_id: str, task_id: str, algorithm: Literal["pca", "svd"],
+                               offset: int = Query(0, ge=0), limit: int = Query(10000, ge=1, le=10000)):
+        conversations.session(session_id)
+        try:
+            return AnalysisResult(tasks, task_id, session_id).visualization(algorithm, offset, limit)
+        except ToolRejected as error:
+            raise HTTPException(409, {"code": error.code, "message": str(error)}) from None
+
+    @app.post("/api/v1/sessions/{session_id}/analysis/messages")
+    def analysis_message(session_id: str, body: AnalysisMessageInput):
+        conversations.session(session_id)
+        check_analysis_prerequisites(session_id)
+        if not body.content.strip():
+            raise HTTPException(422, "问题不能为空。")
+        result = agent.respond(session_id, body.request_id, body.content, body.task_id, tool_evidence_required=True,
+                               analysis_selection=body.analysis_selection.model_dump(mode="json"))
+        return JSONResponse(result, status_code=503 if result["status"] == "failed" else 200)
 
     web = Path(__file__).resolve().parents[1] / "web"
     app.mount("/static", StaticFiles(directory=web), name="static")
@@ -319,5 +507,13 @@ def create_app(settings=None, model=None):
     @app.get("/")
     def index():
         return FileResponse(web / "index.html")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return Response(status_code=204)
+
+    @app.get("/analysis")
+    def analysis_index(request: Request):
+        return RedirectResponse("/" + ("?" + request.url.query if request.url.query else ""))
 
     return app

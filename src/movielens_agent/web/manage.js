@@ -155,4 +155,5 @@
   $("open-history").addEventListener("click", () => { $("history-query").value = ""; historyDialog.showModal(); loadHistory(true); });
   $("history-search").addEventListener("submit", event => { event.preventDefault(); loadHistory(true); });
   $("history-more").addEventListener("click", () => loadHistory());
+  if (new URLSearchParams(location.search).get("settings") === "models") openModels();
 })();

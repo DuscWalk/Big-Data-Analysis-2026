@@ -96,6 +96,8 @@ python -m movielens_agent evidence --artifact-id CLEANED_ARTIFACT_ID --version A
 
 ## 下一轮的扩展位置
 
+迭代二已经按此方式实现，入口见[分类、聚类、降维工具与工作流](../iterations/02-analysis/README.md)。`analysis.run` 提交 `analysis.v2`，六个算法分别注册为独立查询工具，结果发布为 `analysis_bundle`；数据导入通过 `CleanedDataset` 核验固定版本与匹配评估报告。工具可选 `renderer` 用于从真实返回值直接生成事实说明，模型不负责填入指标数字。
+
 1. 用 Contract 定义业务输入和返回模型，在 registry 注册工具；即时查询直接返回事实，长任务调用 TaskStore.submit。
 2. 新建独立工作流 handler，在 Worker 的工作流字典中注册，不给分发器新增算法专用分支。
 3. 工作流经适配器执行外部程序，沿用阶段日志和外部 ID 持久化；无法确认状态时抛 ExternalStateUnknown。
