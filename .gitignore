@@ -1,6 +1,7 @@
 # Local course material and datasets
 /ml-1m/
 /ml-1m.zip
+/data.zip
 /slides/
 __MACOSX/
 .DS_Store
@@ -8,6 +9,7 @@ __MACOSX/
 
 # Runtime artifacts and local configuration
 /var/
+/.playwright-mcp/
 .env
 .env.*
 !.env.example

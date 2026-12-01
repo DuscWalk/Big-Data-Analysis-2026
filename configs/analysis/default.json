@@ -1,0 +1,12 @@
+{
+  "algorithms": ["decision_tree"],
+  "comparison_clusterer": "kmeans",
+  "seed": 42,
+  "min_history": 5,
+  "k": 5,
+  "eps": 3.5,
+  "min_samples": 5,
+  "dimensions": 2,
+  "variance_threshold": null,
+  "silhouette_sample": 1000
+}

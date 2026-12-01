@@ -6,6 +6,8 @@
 
 使用项目 Conda 环境运行，示例环境名为 `movielens-agent`。当前验证 Python 3.11.16、Pydantic 2.13.5、FastAPI 0.141.1、httpx 0.28.1，实际依赖集合记录在 [requirements.lock](../../requirements.lock)；Conda 环境声明见 [environment.yml](../../environment.yml)。
 
+迭代二额外锁定 NumPy 2.3.5、SciPy 1.16.3、scikit-learn 1.9.1、joblib 1.6.0 和 threadpoolctl 3.7.0；已有环境也应重新安装 `requirements.lock`。本轮开发验证使用 Windows Python 3.12.14 和 WSL Ubuntu Python 3.12.3；原 CI 保留 Python 3.11/3.12 矩阵。分析任务可用独立 `analysis-worker` 执行，无需启动 Hadoop，见[运行指南](../iterations/02-analysis/README.md)。
+
 首次创建环境可执行 `conda env create -f environment.yml`；已有环境按需执行 `conda env update -n movielens-agent -f environment.yml`。环境名可自行选择，以下命令使用项目声明中的名称，不要求修改已有开发环境。
 
 ```bash

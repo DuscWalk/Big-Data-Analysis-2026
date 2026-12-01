@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>MovieLens · 数据治理工作台</title>
+  <title>MovieLens · 数据实验室</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js" defer></script>
+  <script src="/static/analysis-presentation.js" defer></script>
+  <script src="/static/analysis-workbench.js" defer></script>
   <script src="/static/manage.js" defer></script>
   <script src="/static/governance.js" defer></script>
 </head>
@@ -26,8 +28,8 @@
   </header>
   <main class="workbench">
     <div class="page-heading">
-      <div><p class="breadcrumb">大数据分析课程 <span>/</span> 迭代一</p><h1>数据治理<span class="heading-dataset">MovieLens 1M</span></h1></div>
-      <p class="page-description">从清洗到评估，<br>让每一条结论有据可查。</p>
+      <div><p class="breadcrumb">大数据分析课程 <span>/</span> 清洗与分析</p><h1>数据实验室<span class="heading-dataset">MovieLens 1M</span></h1></div>
+      <p class="page-description">拖入清洗数据，选择方法，<br>向 Agent 提出分析问题。</p>
     </div>
     <div id="notice" role="alert" class="notice hidden"></div>
     <div class="workspace">
@@ -38,6 +40,7 @@
         <a class="index-assistant" href="#assistant"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H8l-5 3zM6 7h8m-8 3h5"/></svg>实验助手</a>
       </nav>
       <section id="results" class="results" aria-label="实验结果">
+        <section id="cleaned-data-panel" class="panel" aria-labelledby="cleaned-data-title"><div class="section-heading"><div><h2 id="cleaned-data-title">清洗数据</h2><p>拖到右侧 Agent，或点击使用数据</p></div></div><div id="cleaned-data-list"><p class="field-help">正在读取清洗结果…</p></div></section>
         <section id="overview" class="overview-panel" aria-labelledby="overview-title">
           <div class="section-heading"><h2 id="overview-title">本次实验</h2><span id="overview-state" class="subtle-label">等待结果</span></div>
           <div class="summary-grid" aria-label="当前任务的数据概览">
@@ -51,6 +54,7 @@
           <details id="task-configuration-panel" class="hidden"><summary>本任务使用的配置</summary><div id="task-configuration-summary" class="field-help"></div><pre id="task-configuration"></pre></details>
           <details id="attempts-panel" class="hidden"><summary id="attempts-summary">查看执行阶段</summary><p id="attempts-note" class="footnote"></p><ol id="attempts" class="attempts"></ol></details>
         </section>
+        <div id="analysis-task-summary" class="panel hidden"></div>
         <div id="quality-empty" class="empty-result panel">
           <svg class="empty-illustration" viewBox="0 0 160 92" fill="none" aria-hidden="true"><path d="M20 70h120M30 18v52"/><rect x="46" y="46" width="15" height="24" rx="3"/><rect x="74" y="34" width="15" height="36" rx="3"/><rect x="102" y="20" width="15" height="50" rx="3"/><circle cx="129" cy="19" r="10"/><path d="m125 19 3 3 5-6"/></svg>
           <h2>从第一条请求开始</h2><p>使用实验助手发起清洗。任务完成后，<br>在这里查看质量变化、数据处置与报告。</p><a class="text-link" href="#prompt">前往实验助手</a>
@@ -80,16 +84,25 @@
       <aside id="assistant" class="conversation" aria-labelledby="assistant-title">
         <div class="conversation-heading"><div class="assistant-identity"><svg class="assistant-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5c0 7-4 11-11 11 7 0 11 4 11 11 0-7 4-11 11-11-7 0-11-4-11-11Z"/></svg><div><h2 id="assistant-title">实验助手</h2><p id="session-caption">正在准备会话</p></div></div><button id="new-session" class="secondary" title="创建新的实验会话">新会话</button></div>
         <div class="assistant-context"><span class="context-dot" aria-hidden="true"></span><span id="context-caption">提出清洗请求或实验问题</span></div>
-        <div id="messages" class="messages" role="log" aria-label="实验对话" aria-live="polite" tabindex="0"><p class="empty">输入需求，开始这次实验。</p></div>
+        <div id="messages" class="messages" role="log" aria-label="实验对话" aria-live="polite" tabindex="0"><p class="empty">把左侧清洗数据拖进来，再选择方法并提问。</p></div>
         <div id="request-progress" class="request-progress hidden" role="status"><span class="pending-dot" aria-hidden="true"></span><span id="request-progress-text">正在读取模型与工具…</span></div>
         <div class="suggestions"><button id="suggest-run" type="button"><span aria-hidden="true">＋</span>清洗并评估</button><button id="suggest-explain" type="button"><span aria-hidden="true">↳</span>解释当前结果</button></div>
         <div class="governance-selection"><label for="governance-select">新任务方案</label><select id="governance-select" disabled><option value="">使用默认方案</option></select><p id="governance-selection-note" class="field-help">也可以直接描述希望采用的规则和评分配置。</p></div>
-        <form id="chat-form"><label class="sr-only" for="prompt">输入实验需求</label><textarea id="prompt" rows="3" maxlength="6000" placeholder="提出一个问题，或发起一次清洗…"></textarea><div class="compose-footer"><span id="send-state">Ctrl / ⌘ + Enter 发送</span><button id="send" type="submit">发送<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 6-6 6 6M10 4v12"/></svg></button></div></form>
+        <form id="chat-form">
+          <div id="agent-data-drop" class="agent-data-drop"><button id="attach-data" class="text-button" type="button">＋ 拖入或添加清洗数据</button><input id="data-file" type="file" accept=".zip,application/zip" hidden><span id="upload-feedback" role="status"></span></div>
+          <div id="agent-attachment" class="agent-attachment hidden"><span aria-hidden="true">▤</span><div><strong id="attached-name">清洗数据</strong><small id="attached-count"></small></div><button id="remove-data" class="text-button" type="button" aria-label="移除清洗数据">×</button></div>
+          <div id="analysis-methods" class="analysis-methods hidden"><div class="method-row"><label for="analysis-kind">任务</label><select id="analysis-kind"><option value="classification">分类</option><option value="clustering">聚类</option><option value="reduction">降维</option></select></div><div class="method-row"><label for="analysis-method">方法</label><select id="analysis-method"><option value="">未指定 · 自动对比两种</option><option value="decision_tree">决策树</option><option value="svm">SVM</option></select><button id="analysis-compare" class="text-button hidden" type="button" aria-pressed="false">＋ 对比</button></div><p id="analysis-auto-note" class="field-help">Agent 将调用决策树与 SVM 对比</p><div id="analysis-compare-row" class="method-row hidden"><label for="analysis-second">对比</label><select id="analysis-second"></select><button id="remove-compare" class="text-button" type="button" aria-label="取消对比">×</button></div></div>
+          <label class="input-label" for="prompt">输入</label><textarea id="prompt" rows="3" maxlength="6000" placeholder="提出一个问题，或发起一次清洗…"></textarea><div class="compose-footer"><span id="send-state">Ctrl / ⌘ + Enter 发送</span><button id="send" type="submit">发送<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 6-6 6 6M10 4v12"/></svg></button></div>
+        </form>
         <div class="model-caption"><span id="model-state">读取模型配置…</span><button id="open-model-settings-inline" class="text-button" type="button" aria-haspopup="dialog">配置与检测</button></div>
       </aside>
     </div>
-    <footer><span>MovieLens 数据治理实验</span><span>原始数据只读 · 结果与解释分别记录</span></footer>
+    <footer><span>MovieLens 数据实验室</span><span>清洗 · 分类 · 聚类 · 降维</span></footer>
   </main>
+  <dialog id="analysis-report-dialog" class="management-dialog analysis-report-dialog" aria-labelledby="analysis-report-title">
+    <div class="dialog-heading"><h2 id="analysis-report-title">分析评价报告</h2><button type="button" class="secondary" data-close="analysis-report-dialog">关闭</button></div>
+    <div id="analysis-report-body" class="analysis-report-body"></div>
+  </dialog>
   <dialog id="model-dialog" class="management-dialog" aria-labelledby="model-dialog-title">
     <div class="dialog-heading"><div><p class="eyebrow">工作台设置</p><h2 id="model-dialog-title">模型与连接</h2></div><button type="button" class="secondary dialog-close" data-close="model-dialog" aria-label="关闭模型设置">关闭</button></div>
     <p class="dialog-description">配置对话使用的服务，也可以先检测再保存。已保存的密钥不会显示在页面中。</p>
