@@ -80,10 +80,13 @@ class ConversationStore(TaskStore):
         return {"items": [dict(row) for row in rows[:limit]], "has_more": len(rows) > limit,
                 "offset": offset}
 
-    def begin(self, session_id, request_id, content, task_id=None, require_quality=False, retry_of=None, *, configuration_ref=None):
+    def begin(self, session_id, request_id, content, task_id=None, require_quality=False, retry_of=None, *, configuration_ref=None,
+              tool_evidence_required=False, analysis_selection=None):
         payload = canonical({"content": content, "task_id": task_id, "require_quality": require_quality,
                              **({"retry_of": retry_of} if retry_of else {}),
-                             **({"configuration_ref": configuration_ref} if configuration_ref else {})})
+                             **({"configuration_ref": configuration_ref} if configuration_ref else {}),
+                             **({"tool_evidence_required": True} if tool_evidence_required else {}),
+                             **({"analysis_selection": analysis_selection} if analysis_selection else {})})
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             session = conn.execute("SELECT * FROM chat_sessions WHERE session_id=?", (session_id,)).fetchone()
@@ -219,6 +222,27 @@ class ConversationStore(TaskStore):
                         "response_origin": origin or ("application_error" if error else "model"), "task_ids": list(dict.fromkeys(task_ids)),
                         "evidence": list(evidence.values()), "tool_calls": trace, "model_calls": model_trace}
             retry_of = json.loads(request["payload"]).get("retry_of")
+            analysis_selection = json.loads(request["payload"]).get("analysis_selection")
+            if analysis_selection:
+                response["analysis_selection"] = analysis_selection
+            analysis_results, analysis_errors, analysis_reports = [], [], []
+            for call in calls:
+                if call["tool_name"] == "analysis.report":
+                    result = json.loads(call["result"]) if call["result"] else {}
+                    if result.get("status") == "completed":
+                        analysis_reports.append({"arguments": json.loads(call["arguments"]), "value": result["data"]["value"]})
+                if not call["tool_name"].startswith(("classification.", "clustering.", "reduction.")):
+                    continue
+                result = json.loads(call["result"]) if call["result"] else {}
+                if result.get("status") == "completed":
+                    analysis_results.append({"operation": call["tool_name"], "arguments": json.loads(call["arguments"]),
+                                             "value": result["data"]["value"]})
+                elif result.get("error"):
+                    analysis_errors.append({"operation": call["tool_name"], "error": result["error"]})
+            if analysis_results or analysis_errors:
+                response.update(analysis_results=analysis_results, analysis_errors=analysis_errors)
+            if analysis_reports:
+                response["analysis_reports"] = analysis_reports
             if retry_of:
                 response["retry_of"] = retry_of
             if retryable:

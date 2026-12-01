@@ -99,10 +99,17 @@ class TaskStore:
                 "SELECT manifest FROM artifacts WHERE task_id=? ORDER BY artifact_id", (task_id,))]
             return result
 
-    def claim(self):
+    def claim(self, workflows=None):
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+            if workflows is not None:
+                if not workflows:
+                    return None
+                placeholders = ",".join("?" for _ in workflows)
+                row = conn.execute("SELECT * FROM tasks WHERE status='queued' AND workflow IN (" + placeholders +
+                                   ") ORDER BY created_at LIMIT 1", tuple(workflows)).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
             if row is None:
                 return None
             conn.execute("UPDATE tasks SET status='running',updated_at=? WHERE task_id=? AND status='queued'",

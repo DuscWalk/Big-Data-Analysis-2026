@@ -113,6 +113,22 @@ def main(argv=None) -> int:
     session.add_argument("--session-id")
     session.add_argument("--title", default="本地实验")
     session.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    imported = commands.add_parser("analysis-import", help="Verify and import a pinned governance handoff for iteration two")
+    imported.add_argument("--manifest", type=Path, required=True)
+    imported.add_argument("--reference", type=Path, required=True)
+    imported.add_argument("--quality-report", type=Path, required=True)
+    imported.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    analysis = commands.add_parser("analyze", help="Queue six algorithms with train-only features and final held-out evaluation")
+    analysis.add_argument("--artifact-id", required=True)
+    analysis.add_argument("--version", required=True)
+    analysis.add_argument("--request-id", required=True)
+    analysis.add_argument("--session-id", default="local-cli")
+    analysis.add_argument("--config", type=Path)
+    analysis.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    analysis_worker = commands.add_parser("analysis-worker", help="Run analysis jobs without requiring Hadoop")
+    analysis_worker.add_argument("--once", action="store_true")
+    analysis_worker.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    analysis_worker.add_argument("--run-root", type=Path, default=Path("var/runs"))
     args = parser.parse_args(argv)
     # Configuration validation can include sensitive input in third-party errors;
     # these commands report only the exception type, never raw exception text.
@@ -139,6 +155,27 @@ def main(argv=None) -> int:
             print(f"Application setup failed ({type(error).__name__}); inspect configuration locally.", file=sys.stderr)
             return 1
     try:
+        if args.command == "analysis-import":
+            from .analysis.sources import AnalysisSources
+            result = AnalysisSources(args.catalog).register(args.manifest, args.reference, args.quality_report)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "analyze":
+            from .tools.analysis import register_analysis_tools
+            from .analysis.config import AnalysisConfig
+            registry = ToolRegistry()
+            register_analysis_tools(registry, TaskStore(args.catalog))
+            configuration = AnalysisConfig.model_validate_json(args.config.read_text(encoding="utf-8")) if args.config else AnalysisConfig()
+            result = registry.call("analysis.run", {"dataset_ref": {"artifact_id": args.artifact_id, "version": args.version},
+                "configuration": configuration.model_dump(mode="json")},
+                ToolContext(session_id=args.session_id, call_id=uuid4().hex, request_id=args.request_id))
+            print(result.model_dump_json(indent=2))
+            return 0 if result.status == "accepted" else 1
+        if args.command == "analysis-worker":
+            from .workflows.analysis import AnalysisWorkflow
+            store = TaskStore(args.catalog)
+            Worker(store, {"analysis.v2": AnalysisWorkflow(store, args.run_root)}, only_registered=True).run(once=args.once)
+            return 0
         if args.command == "session":
             from .storage.conversations import ConversationStore
             store = ConversationStore(args.catalog)
@@ -153,9 +190,11 @@ def main(argv=None) -> int:
             return 0
 
         if args.command == "worker":
+            from .workflows.analysis import AnalysisWorkflow
             store = TaskStore(args.catalog)
             hadoop = Hadoop(HadoopRuntime.read(args.runtime))
-            Worker(store, {"governance.v1": GovernanceWorkflow(store, hadoop, args.run_root)}).run(once=args.once)
+            Worker(store, {"governance.v1": GovernanceWorkflow(store, hadoop, args.run_root),
+                           "analysis.v2": AnalysisWorkflow(store, args.run_root)}).run(once=args.once)
             return 0
         if args.command == "task":
             value = TaskStore(args.catalog).get(args.task_id, args.session_id)

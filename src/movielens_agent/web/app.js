@@ -57,6 +57,9 @@ function createDisclosure(button, view, expandedText, load) {
 const route = () => "/sessions/" + encodeURIComponent(state.session);
 function artifactRoute(ref) { return route() + "/artifacts/" + encodeURIComponent(ref.artifact_id) + "/versions/" + encodeURIComponent(ref.version); }
 function resetResult(clearTask = false) {
+  document.body.classList.remove("analysis-view");
+  $("overview").classList.remove("analysis-overview");
+  $("analysis-task-summary").classList.add("hidden");
   state.qualityTask = null; state.detail = null;
   if (!state.task || clearTask) {
     $("task-status").replaceChildren(node("span", state.task ? "读取中" : "等待请求", "badge"), node("span", state.task ? "正在读取所选任务" : "任务受理后会自动刷新进展"));
@@ -75,6 +78,7 @@ function resetResult(clearTask = false) {
   $("context-caption").textContent = "提出清洗请求或实验问题";
 }
 async function openSession(session) {
+  sending(true, "正在读取会话…");
   const navigation = ++state.navigation;
   const value = await api("/sessions/" + encodeURIComponent(session));
   if (navigation !== state.navigation) return;
@@ -87,9 +91,11 @@ async function openSession(session) {
     if (ref?.artifact_id === "governance.configuration" && typeof ref.version === "string") state.configurationRef = ref;
   } catch {}
   document.dispatchEvent(new Event("movielens-session"));
+  await window.analysisWorkbench?.openSession(session);
   $("task-select").replaceChildren(new Option("正在读取任务…", ""));
   $("messages").replaceChildren(node("p", "正在读取会话…", "empty"));
   $("prompt").value = state.drafts.get(session) || "";
+  if (!$("prompt").value) window.analysisWorkbench?.example();
   sending(true, "正在读取会话…"); notice("");
   localStorage.setItem("movielens-session", session);
   const url = new URL(location.href);
@@ -106,8 +112,11 @@ async function openSession(session) {
   }
 }
 async function newSession() {
-  const session = await api("/sessions", { method: "POST", body: JSON.stringify({ title: "数据治理实验" }) });
-  notice(""); await openSession(session.session_id);
+  sending(true, "正在创建新会话…");
+  try {
+    const session = await api("/sessions", { method: "POST", body: JSON.stringify({ title: "MovieLens 实验" }) });
+    notice(""); await openSession(session.session_id);
+  } catch (error) { sending(false); throw error; }
 }
 async function loadMessages() {
   const session = state.session, generation = ++state.messageLoad, items = [];
@@ -117,12 +126,21 @@ async function loadMessages() {
     items.push(...page.items); if (!page.has_more) break;
   }
   const box = $("messages"); box.replaceChildren();
-  if (!items.length) box.append(node("p", "输入需求，开始这次实验。", "empty"));
+  const resumed = new Set(items.filter(item => item.metadata?.request_id?.startsWith("analysis-resume:")).map(item => item.request_uid));
+  const resolvedAnalysisTasks = new Set(items.filter(item => item.metadata?.analysis_selection && item.metadata.response_origin === "evidence_rendered").flatMap(item => item.metadata.task_ids || []));
+  if (!items.length) box.append(node("p", "把左侧清洗数据拖进来，再选择方法并提问。", "empty"));
   for (const item of items) {
+    if (item.role === "user" && resumed.has(item.request_uid)) continue;
+    if (item.metadata?.analysis_selection && item.metadata.response_origin === "application_receipt" && item.metadata.task_ids?.some(task => resolvedAnalysisTasks.has(task))) continue;
     const container = node("article", undefined, "message " + item.role + (item.status === "failed" ? " failed" : ""));
     container.append(node("div", item.role === "user" ? "你" : "实验助手", "role"));
     container.append(node("div", item.content, "body"));
     const meta = item.metadata || {};
+    if (meta.analysis_selection) {
+      if (meta.response_origin === "application_receipt") container.querySelector(".body").textContent = "已开始分析，完成后 Agent 会继续回答这条问题。";
+      await window.analysisWorkbench?.decorate(container, item, session);
+      if (session !== state.session || generation !== state.messageLoad) return;
+    }
     if (meta.configuration_change) container.append(node("div", "已保存治理方案：" + meta.configuration_change.name + (meta.configuration_change.default_changed ? " · 已设为默认" : ""), "trace"));
     container.dataset.messageId = item.message_id;
     if (meta.response_origin === "application_clarification") container.append(node("div", "需要明确问题范围", "trace"));
@@ -148,8 +166,8 @@ async function loadMessages() {
     }
     if (meta.request_id?.startsWith("explain:")) state.explained.add(meta.request_id.slice(8));
     const usedModels = [...new Set((meta.model_calls || []).flatMap(c => c.attempts || []).filter(a => a.status === "completed").map(a => a.model + (a.provider === "backup" ? "（备用）" : "")))];
-    if (usedModels.length) container.append(node("div", (meta.response_origin === "application_receipt" ? "任务回执 · 请求模型：" : meta.response_origin === "evidence_rendered" ? "报告事实 · 要点选择模型：" : "回答模型：") + usedModels.join("、"), "trace"));
-    if (meta.tool_calls?.length || meta.model_calls?.length) {
+    if (usedModels.length && !meta.analysis_selection) container.append(node("div", (meta.response_origin === "application_receipt" ? "任务回执 · 请求模型：" : meta.response_origin === "evidence_rendered" ? "报告事实 · 要点选择模型：" : "回答模型：") + usedModels.join("、"), "trace"));
+    if (!meta.analysis_selection && (meta.tool_calls?.length || meta.model_calls?.length)) {
       const suffix = "调用依据（工具 " + (meta.tool_calls?.length || 0) + " 次）";
       const trace = node("button", "查看" + suffix, "secondary trace");
       const view = node("pre", undefined, "hidden");
@@ -163,7 +181,9 @@ async function loadMessages() {
     if (item.role === "user" && item.status === "processing") container.append(node("div", "正在读取工具与证据…", "trace"));
     box.append(container);
   }
+  window.analysisWorkbench?.acceptMessages(items, session);
   const active = state.inflight.has(session) || items.some(item => item.status === "processing");
+  window.analysisWorkbench?.renderFailure();
   sending(active);
   clearTimeout(state.messageTimer);
   if (active) state.messageTimer = setTimeout(() => {
@@ -176,7 +196,8 @@ async function loadMessages() {
   }
 }
 function sending(active, text = "正在调用模型与工具…") {
-  state.sending = active; $("send").disabled = active;
+  state.sending = active; $("send").disabled = active || !!window.analysisWorkbench?.blocked();
+  document.querySelectorAll("#analysis-kind,#analysis-method,#analysis-second,#analysis-compare,#remove-compare,#remove-data,#attach-data").forEach(element => { element.disabled = active; });
   $("send-state").textContent = active ? text : "Ctrl / ⌘ + Enter 发送";
   document.querySelectorAll("button.retry-explanation").forEach(button => { button.disabled = active; });
   $("request-progress").classList.toggle("hidden", !active);
@@ -214,6 +235,7 @@ function clearSubmittedDraft(session, content) {
   if (state.session === session && $("prompt").value === content) $("prompt").value = "";
 }
 async function send(content) {
+  if (window.analysisWorkbench?.attached()) return window.analysisWorkbench.send(content);
   if (state.sending || !content.trim()) return;
   sending(true); notice("");
   const session = state.session, selectedTask = state.task, configurationRef = state.configurationRef, selection = state.configurationSelection;
@@ -249,7 +271,7 @@ async function refreshTasks(autoExplain = true) {
     if (session !== state.session) return;
     const select = $("task-select"); select.replaceChildren();
     if (!page.items.length) select.append(new Option("尚无任务", ""));
-    for (const task of page.items) select.append(new Option(task.task_id.slice(0, 12) + " · " + (statuses[task.status] || task.status), task.task_id));
+    for (const task of page.items) select.append(new Option((task.workflow === "analysis.v2" ? "分析任务" : "清洗任务") + " · " + (statuses[task.status] || task.status) + " · " + new Date(task.created_at).toLocaleString("zh-CN", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"}), task.task_id));
     const selected = page.items.some(t => t.task_id === state.task) ? state.task : page.items[0]?.task_id || null;
     if (selected !== state.task) { state.task = selected; state.epoch++; resetResult(true); }
     select.value = state.task || "";
@@ -353,6 +375,7 @@ async function loadTask(autoExplain = true) {
   const task = await api(route() + "/tasks/" + taskId);
   if (epoch !== state.epoch || taskId !== state.task) return;
   state.detail = task;
+  if (window.analysisWorkbench?.blocked()) { window.analysisWorkbench.renderFailure(); return; }
   $("task-configuration-panel").classList.toggle("hidden", !task.configuration);
   if (task.configuration) {
     const c = task.configuration;
@@ -362,11 +385,22 @@ async function loadTask(autoExplain = true) {
   $("task-status").replaceChildren(node("span", statuses[task.status], "badge " + task.status), node("span", stages[task.stage] || "等待后台 worker 认领"));
   $("task-error").textContent = task.error || ""; $("task-error").classList.toggle("hidden", !task.error);
   renderStages(task);
+  $("analysis-task-summary").classList.add("hidden");
+  if (task.workflow === "analysis.v2") {
+    resetResult(); state.detail = task;
+    $("quality-empty").classList.add("hidden");
+    $("analysis-task-summary").classList.remove("hidden");
+    await window.analysisWorkbench?.renderTask(task, epoch);
+    return;
+  }
+  $("overview").classList.remove("analysis-overview");
+  document.body.classList.remove("analysis-view");
   if (task.status !== "succeeded") { resetResult(); state.detail = task; return; }
   if (state.qualityTask !== taskId) {
     const result = await api(route() + "/tasks/" + taskId + "/quality");
     if (epoch !== state.epoch || taskId !== state.task) return;
     renderQuality(result.data.value, task); state.qualityTask = taskId;
+    await window.analysisWorkbench?.refreshSources(state.session);
   }
   if (autoExplain && !state.sending && !state.explained.has(taskId)) explain(taskId).catch(error => notice(error.message));
 }
@@ -535,6 +569,7 @@ function updateModelState(status) {
   $("model-state").textContent = status.model_configured ? (status.model_name || status.backup_model_name || "已配置模型") + " · " + provider : "模型尚未配置";
 }
 (async () => {
+  sending(true, "正在读取会话…");
   const status = await api("/status");
   updateModelState(status);
   const requested = new URLSearchParams(location.search).get("session");

@@ -25,6 +25,7 @@ class QueryTool:
     output_model: type[BaseModel]
     handler: Callable[[BaseModel, ToolContext], tuple[BaseModel, list[ArtifactRef]]]
     mode: Literal["query", "job", "action"] = "query"
+    renderer: Callable[[dict], str] | None = None
 
 
 class ToolRegistry:
@@ -47,6 +48,10 @@ class ToolRegistry:
 
     def normalize(self, name: str, arguments: dict) -> dict:
         return self._tools[name].input_model.model_validate(arguments).model_dump(mode="json")
+
+    def render(self, name: str, data: dict) -> str | None:
+        renderer = self._tools[name].renderer
+        return renderer(data) if renderer else None
 
     def call(self, name: str, arguments: dict, context: ToolContext, *, allow_jobs=True) -> QueryResult:
         def error(status, code, message):

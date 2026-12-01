@@ -39,6 +39,8 @@ class ToolContext(Contract):
     message_id: str | None = Field(default=None, min_length=1)
     request_id: str | None = Field(default=None, min_length=1)
     configuration_ref: ArtifactRef | None = None
+    selected_algorithms: list[str] | None = None
+    selected_dataset: ArtifactRef | None = None
 
 
 class ToolError(Contract):
