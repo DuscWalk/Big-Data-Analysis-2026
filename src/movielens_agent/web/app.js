@@ -1,87 +1,68 @@
 "use strict";
-const $ = id => document.getElementById(id);
-const state = { session: null, task: null, detail: null, qualityTask: null, sending: false, timer: null, messageTimer: null, epoch: 0, navigation: 0, messageLoad: 0, configurationRef: null, configurationSelection: 0, explained: new Set(), inflight: new Set(), drafts: new Map() };
-const statuses = { queued: "排队中", running: "执行中", succeeded: "已完成", failed: "失败", unknown: "状态待核查" };
-const stages = { "prepare-inputs": "核对与封装输入", "before-parents": "检查原始主表", "before-ratings": "检查原始评分", "before-metrics": "汇总清洗前指标", "clean-parents": "清洗用户与电影", "clean-ratings": "清洗评分与关联", "after-groups": "检查清洗结果", "after-metrics": "汇总清洗后指标", "verify-and-export": "核对并导出产物", published: "结果已发布" };
-const labels = { users: "用户", movies: "电影", ratings: "评分" };
-const dimensions = { Accurate: "准确性", Complete: "完整性", Unique: "唯一性", "Up-to-date": "时效性", Consistent: "一致性" };
+const state = { session: null, task: null, detail: null, qualityTask: null, sending: false, timer: null, messageTimer: null, epoch: 0, navigation: 0, messageLoad: 0, configurationRef: null, configurationSelection: 0, explained: new Set(), inflight: new Set(), drafts: new Map(), empty: true, dismissed: null };
+const statuses = { queued: "排队中", running: "进行中", succeeded: "已完成", failed: "没有完成", unknown: "等待核实" };
+const kinds = { clean: "清洗结果", predict: "预测结果", cluster: "分群结果", reduce: "降维结果" };
+const labels = words.tables, dimensions = words.dimensions;
 const number = value => Number.isFinite(value) ? value.toLocaleString("zh-CN") : "—";
-const score = value => Number.isFinite(value) ? value.toFixed(3) : "不可评价";
-const utc = value => new Date(value * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
-const sectionLinks = [...document.querySelectorAll(".section-index a")];
-const node = (tag, text, className) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; };
-function notice(text) { $("notice").textContent = text || ""; $("notice").classList.toggle("hidden", !text); }
+const score = value => Number.isFinite(value) ? String(Number(value.toFixed(2))) : "无法评价";
+const utc = value => new Date(value * 1000).toISOString().slice(0, 16).replace("T", " ");
+const clock = value => new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const narrow = matchMedia("(max-width: 900px)");
+function duration(from, to) {
+  const seconds = Math.round((new Date(to) - new Date(from)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  return seconds < 60 ? seconds + " 秒" : Math.floor(seconds / 60) + " 分" + (seconds % 60 ? " " + seconds % 60 + " 秒" : "钟");
+}
+function art(kind) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+  svg.setAttribute("viewBox", "0 0 240 240"); svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", "/static/posters.svg#" + kind); svg.append(use); return svg;
+}
+function notice(text) { $("notice").textContent = text ? words.plain(text) : ""; $("notice").classList.toggle("hidden", !text); }
 async function api(path, options = {}) {
   const response = await fetch("/api/v1" + path, { ...options, headers: { "Content-Type": "application/json", ...options.headers } });
   const body = await response.json();
   if (!response.ok) { const error = new Error(body.content || (typeof body.detail === "string" ? body.detail : body.detail?.message) || "请求未完成"); error.status = response.status; error.body = body; throw error; }
   return body;
 }
-function createDisclosure(button, view, expandedText, load) {
-  const collapsedText = button.textContent;
-  let loaded = false, loading = false, generation = 0;
-  button.type = "button";
-  button.setAttribute("aria-controls", view.id);
-  const setExpanded = expanded => {
-    button.setAttribute("aria-expanded", String(expanded));
-    button.textContent = expanded ? expandedText : collapsedText;
-    view.classList.toggle("hidden", !expanded);
-  };
-  const reset = () => {
-    // Ignore pending reads from the previous task or sample selection.
-    generation++; loaded = false; loading = false;
-    view.textContent = ""; view.setAttribute("aria-busy", "false");
-    setExpanded(false);
-  };
-  button.addEventListener("click", async () => {
-    const expanded = button.getAttribute("aria-expanded") !== "true";
-    setExpanded(expanded);
-    if (!expanded || loaded || loading) return;
-    const current = generation;
-    loading = true;
-    view.textContent = "正在读取…"; view.setAttribute("aria-busy", "true");
-    try {
-      const text = await load();
-      if (current !== generation || !button.isConnected) return;
-      view.textContent = text; loaded = true;
-    } catch (error) {
-      if (current !== generation || !button.isConnected) return;
-      setExpanded(false); notice(error.message);
-    } finally {
-      if (current === generation) { loading = false; view.setAttribute("aria-busy", "false"); }
-    }
-  });
-  reset();
-  return { reset };
-}
 const route = () => "/sessions/" + encodeURIComponent(state.session);
 function artifactRoute(ref) { return route() + "/artifacts/" + encodeURIComponent(ref.artifact_id) + "/versions/" + encodeURIComponent(ref.version); }
+// The result panel opens beside the conversation when a task has something to show, and stays closed once dismissed.
+function showResult(open, byReader = false) {
+  if (byReader) state.dismissed = open ? null : state.task;
+  document.body.classList.toggle("has-result", open);
+  $("results").classList.toggle("hidden", !open);
+  $("open-result").classList.toggle("hidden", open || !state.task);
+}
+function resultKind(kind, title = kinds[kind]) {
+  $("results").dataset.kind = $("open-result").dataset.kind = kind;
+  $("result-title").textContent = title;
+  $("open-result").querySelector("span").textContent = "查看" + title;
+  for (const use of [$("result-art"), $("open-result")].map(element => element.querySelector("use"))) use.setAttribute("href", "/static/posters.svg#" + kind);
+}
+function taskStatus(status, text = "") {
+  $("task-status").replaceChildren(node("span", statuses[status] || status, "status " + status), ...(text ? [node("span", text)] : []));
+}
 function resetResult(clearTask = false) {
-  document.body.classList.remove("analysis-view");
-  $("overview").classList.remove("analysis-overview");
   $("analysis-task-summary").classList.add("hidden");
   state.qualityTask = null; state.detail = null;
   if (!state.task || clearTask) {
-    $("task-status").replaceChildren(node("span", state.task ? "读取中" : "等待请求", "badge"), node("span", state.task ? "正在读取所选任务" : "任务受理后会自动刷新进展"));
-    $("task-error").classList.add("hidden"); $("attempts-panel").classList.add("hidden");
-    $("attempts").replaceChildren(); $("attempts").dataset.task = "";
-    $("task-configuration-panel").classList.add("hidden"); $("task-configuration").textContent = "";
+    taskStatus(state.task ? "正在读取…" : "等待请求");
+    $("task-error").classList.add("hidden"); $("attempts-panel").classList.add("hidden"); $("attempts").replaceChildren();
+    $("task-configuration-panel").classList.add("hidden"); $("task-configuration").replaceChildren(); $("method").replaceChildren();
   }
-  $("quality").classList.add("hidden"); $("quality-empty").classList.remove("hidden");
-  sampleDisclosure.reset(); exampleDisclosure.reset();
-  sectionLinks[1].href = "#quality-empty"; sectionLinks[2].href = "#quality-empty";
-  for (const id of ["summary-retained", "summary-quarantined", "summary-files"]) $(id).textContent = "—";
-  $("summary-input").textContent = "完成任务后显示";
-  $("summary-loss").textContent = "保留实际数据处置";
-  $("summary-evidence").textContent = "数据、报告与来源";
-  $("overview-state").textContent = "等待结果";
-  $("context-caption").textContent = "提出清洗请求或实验问题";
+  $("quality").classList.add("hidden");
+  if (!state.task) showResult(false);
+}
+function startScreen() {
+  document.body.classList.toggle("is-start", state.empty && !state.task && !state.inflight.has(state.session));
 }
 async function openSession(session) {
-  sending(true, "正在读取会话…");
+  sending(true, "正在打开对话…");
   const navigation = ++state.navigation;
   const value = await api("/sessions/" + encodeURIComponent(session));
   if (navigation !== state.navigation) return;
+  const firstLoad = !state.session;
   if (state.session) state.drafts.set(state.session, $("prompt").value);
   clearTimeout(state.timer); clearTimeout(state.messageTimer);
   state.epoch++; state.session = session; state.task = value.active_task_id; state.explained.clear(); resetResult(true);
@@ -92,31 +73,111 @@ async function openSession(session) {
   } catch {}
   document.dispatchEvent(new Event("movielens-session"));
   await window.analysisWorkbench?.openSession(session);
-  $("task-select").replaceChildren(new Option("正在读取任务…", ""));
-  $("messages").replaceChildren(node("p", "正在读取会话…", "empty"));
-  $("prompt").value = state.drafts.get(session) || "";
+  $("task-select").replaceChildren(new Option("正在读取…", ""));
+  // Keep what the user already typed while the first session was still loading.
+  $("prompt").value = state.drafts.get(session) || (firstLoad ? $("prompt").value : "");
   if (!$("prompt").value) window.analysisWorkbench?.example();
-  sending(true, "正在读取会话…"); notice("");
+  sending(true, "正在打开对话…"); notice("");
   localStorage.setItem("movielens-session", session);
   const url = new URL(location.href);
   url.searchParams.set("session", session);
   history.replaceState(null, "", url.pathname + url.search + url.hash);
-  $("session-caption").textContent = "会话 " + session.slice(0, 12);
+  $("session-caption").textContent = "会话 已就绪";
   try {
     await loadMessages();
     if (navigation !== state.navigation) return;
     await refreshTasks(false);
+    loadRecent();
   } catch (error) {
     if (navigation === state.navigation) sending(state.inflight.has(session));
     throw error;
   }
 }
 async function newSession() {
-  sending(true, "正在创建新会话…");
+  sending(true, "正在准备新对话…");
   try {
     const session = await api("/sessions", { method: "POST", body: JSON.stringify({ title: "MovieLens 实验" }) });
     notice(""); await openSession(session.session_id);
   } catch (error) { sending(false); throw error; }
+}
+async function renderMessage(item, session) {
+  const meta = item.metadata || {}, mine = item.role === "user";
+  const container = node("article", undefined, "message " + item.role + (item.status === "failed" ? " failed" : ""));
+  container.dataset.messageId = item.message_id;
+  container.append(node("h3", mine ? "你" : "助手", "sr-only"));
+  const body = node("div", undefined, "body");
+  if (mine) {
+    body.textContent = item.content.trim();
+    if (body.textContent.length > 280) {
+      body.classList.add("clamped");
+      const more = node("button", "展开", "text-button"); more.type = "button";
+      more.addEventListener("click", () => { more.textContent = body.classList.toggle("clamped") ? "展开" : "收起"; });
+      container.append(body, more);
+    } else container.append(body);
+    return container;
+  }
+  const receipt = meta.response_origin === "application_receipt";
+  body.append(words.markdown(meta.analysis_selection && receipt ? "开始分析了。算完后我会接着回答这个问题。" : words.plain(item.content)));
+  container.append(body);
+  if (meta.analysis_selection) await window.analysisWorkbench?.decorate(container, item, session);
+  else if (receipt && meta.task_ids?.length) container.append(resultCard("clean", meta.task_ids.at(-1)));
+  if (meta.configuration_change) container.append(node("p", "已保存清洗方案“" + meta.configuration_change.name + "”" + (meta.configuration_change.default_changed ? "，并设为默认" : ""), "note"));
+  const reportAnswer = item.task_id && meta.validation?.policy?.startsWith("quality-facts-");
+  const retryCodes = ["MODEL_HTTP_ERROR", "MODEL_TIMEOUT", "MODEL_CONNECTION_ERROR", "MODEL_NOT_CONFIGURED", "MODEL_TRUNCATED", "MODEL_INVALID_RESPONSE", "EXPLANATION_PLAN_INVALID"];
+  const actions = node("div", undefined, "message-actions");
+  if (reportAnswer && item.status === "failed") {
+    if (meta.retryable || retryCodes.includes(meta.error?.code)) {
+      const retry = node("button", "重新回答", "secondary retry-explanation"); retry.type = "button";
+      retry.disabled = state.sending;
+      retry.addEventListener("click", () => retryExplanation(item).catch(error => notice(error.message)));
+      actions.append(retry);
+    }
+    const report = node("button", "先看清洗结果", "secondary report-view"); report.type = "button";
+    report.addEventListener("click", () => openTask(item.task_id).catch(error => notice(error.message)));
+    actions.append(report);
+  }
+  if (meta.request_id?.startsWith("explain:")) state.explained.add(meta.request_id.slice(8));
+  if (meta.tool_calls?.length || meta.model_calls?.length) callRecord(container, actions, item, session);
+  if (actions.children.length) container.insertBefore(actions, container.querySelector(".trace-view"));
+  return container;
+}
+// What the assistant looked up, in words. The untouched records are a download.
+function callRecord(container, actions, item, session) {
+  const meta = item.metadata, count = meta.tool_calls?.length || 0;
+  const button = node("button", count ? "查了 " + count + " 次数据" : "怎么得出的", "text-button trace"), view = node("div", undefined, "trace-view hidden");
+  button.type = "button"; view.id = "call-" + item.message_id;
+  button.setAttribute("aria-controls", view.id); button.setAttribute("aria-expanded", "false");
+  const load = () => api("/sessions/" + encodeURIComponent(session) + "/messages/" + encodeURIComponent(item.message_id) + "/calls").then(result => ({
+    validation: meta.validation, tools: result.items.map(call => ({ ...call, requested_by: call.request_key?.startsWith("evidence:") ? "application" : "model" })), models: result.models }));
+  button.addEventListener("click", async () => {
+    const open = view.classList.toggle("hidden") === false;
+    button.setAttribute("aria-expanded", String(open));
+    if (!open || view.children.length) return;
+    view.replaceChildren(node("p", "正在读取…", "note"));
+    try {
+      const record = await load(), steps = node("ol");
+      for (const call of record.tools) {
+        const good = (call.result?.status || call.status) === "completed";
+        const step = node("li", words.tool(call.tool_name)); step.dataset.status = good ? "succeeded" : "failed";
+        step.append(node("span", (good ? "" : "没有成功") + (call.requested_by === "application" ? (good ? "" : "，") + "系统自动核对" : ""), "note")); steps.append(step);
+      }
+      const used = [...new Set((meta.model_calls || []).flatMap(call => call.attempts || []).filter(attempt => attempt.status === "completed").map(attempt => attempt.model + (attempt.provider === "backup" ? "（备用）" : "")))];
+      view.replaceChildren(...(steps.children.length ? [steps] : []), ...(used.length ? [node("p", "由 " + used.join("、") + " 回答", "note")] : []), words.rawDownload("下载原始记录", "调用记录.json", load));
+    } catch (error) { view.replaceChildren(); view.classList.add("hidden"); button.setAttribute("aria-expanded", "false"); notice(error.message); }
+  });
+  actions.append(button); container.append(view);
+}
+function resultCard(kind, taskId) {
+  const card = node("button", undefined, "result-card"); card.type = "button"; card.dataset.kind = kind;
+  card.append(art(kind), node("strong", kinds[kind]), node("span", "点开查看"));
+  card.addEventListener("click", () => openTask(taskId).catch(error => notice(error.message)));
+  return card;
+}
+async function openTask(taskId) {
+  if (state.task !== taskId) { state.task = taskId; state.epoch++; resetResult(true); $("task-select").value = taskId; }
+  showResult(true, true);
+  await loadTask(false);
+  $("results").querySelector(".screen-body").scrollTop = 0;
 }
 async function loadMessages() {
   const session = state.session, generation = ++state.messageLoad, items = [];
@@ -125,62 +186,20 @@ async function loadMessages() {
     if (session !== state.session || generation !== state.messageLoad) return;
     items.push(...page.items); if (!page.has_more) break;
   }
-  const box = $("messages"); box.replaceChildren();
+  const signature = session + JSON.stringify(items.map(item => [item.message_id, item.status, item.content.length, item.metadata?.response_origin]));
+  const box = $("messages"), fresh = document.createDocumentFragment(), changed = signature !== state.signature || box.querySelector(".echo");
   const resumed = new Set(items.filter(item => item.metadata?.request_id?.startsWith("analysis-resume:")).map(item => item.request_uid));
   const resolvedAnalysisTasks = new Set(items.filter(item => item.metadata?.analysis_selection && item.metadata.response_origin === "evidence_rendered").flatMap(item => item.metadata.task_ids || []));
-  if (!items.length) box.append(node("p", "把左侧清洗数据拖进来，再选择方法并提问。", "empty"));
-  for (const item of items) {
+  for (const item of items) words.learn(item.content);
+  if (changed) for (const item of items) {
     if (item.role === "user" && resumed.has(item.request_uid)) continue;
     if (item.metadata?.analysis_selection && item.metadata.response_origin === "application_receipt" && item.metadata.task_ids?.some(task => resolvedAnalysisTasks.has(task))) continue;
-    const container = node("article", undefined, "message " + item.role + (item.status === "failed" ? " failed" : ""));
-    container.append(node("div", item.role === "user" ? "你" : "实验助手", "role"));
-    container.append(node("div", item.content, "body"));
-    const meta = item.metadata || {};
-    if (meta.analysis_selection) {
-      if (meta.response_origin === "application_receipt") container.querySelector(".body").textContent = "已开始分析，完成后 Agent 会继续回答这条问题。";
-      await window.analysisWorkbench?.decorate(container, item, session);
-      if (session !== state.session || generation !== state.messageLoad) return;
-    }
-    if (meta.configuration_change) container.append(node("div", "已保存治理方案：" + meta.configuration_change.name + (meta.configuration_change.default_changed ? " · 已设为默认" : ""), "trace"));
-    container.dataset.messageId = item.message_id;
-    if (meta.response_origin === "application_clarification") container.append(node("div", "需要明确问题范围", "trace"));
-    const reportAnswer = item.role === "assistant" && item.task_id && meta.validation?.policy?.startsWith("quality-facts-");
-    const retryCodes = ["MODEL_HTTP_ERROR", "MODEL_TIMEOUT", "MODEL_CONNECTION_ERROR", "MODEL_NOT_CONFIGURED", "MODEL_TRUNCATED", "MODEL_INVALID_RESPONSE", "EXPLANATION_PLAN_INVALID"];
-    if (reportAnswer && item.status === "failed") {
-      if (meta.retryable || retryCodes.includes(meta.error?.code)) {
-        const retry = node("button", "重新解释此问题", "secondary retry-explanation");
-        retry.disabled = state.sending;
-        retry.addEventListener("click", () => retryExplanation(item).catch(error => notice(error.message)));
-        container.append(retry);
-      }
-      const report = node("button", "查看该任务报告", "secondary report-view");
-      report.addEventListener("click", async () => {
-        try {
-          state.task = item.task_id; state.epoch++; resetResult(true);
-          $("task-select").value = item.task_id;
-          await loadTask(false);
-          $("quality").scrollIntoView({ behavior: "smooth", block: "start" });
-        } catch (error) { notice(error.message); }
-      });
-      container.append(report);
-    }
-    if (meta.request_id?.startsWith("explain:")) state.explained.add(meta.request_id.slice(8));
-    const usedModels = [...new Set((meta.model_calls || []).flatMap(c => c.attempts || []).filter(a => a.status === "completed").map(a => a.model + (a.provider === "backup" ? "（备用）" : "")))];
-    if (usedModels.length && !meta.analysis_selection) container.append(node("div", (meta.response_origin === "application_receipt" ? "任务回执 · 请求模型：" : meta.response_origin === "evidence_rendered" ? "报告事实 · 要点选择模型：" : "回答模型：") + usedModels.join("、"), "trace"));
-    if (!meta.analysis_selection && (meta.tool_calls?.length || meta.model_calls?.length)) {
-      const suffix = "调用依据（工具 " + (meta.tool_calls?.length || 0) + " 次）";
-      const trace = node("button", "查看" + suffix, "secondary trace");
-      const view = node("pre", undefined, "hidden");
-      view.id = "call-evidence-" + item.message_id;
-      createDisclosure(trace, view, "收起" + suffix, async () => {
-        const result = await api("/sessions/" + encodeURIComponent(session) + "/messages/" + encodeURIComponent(item.message_id) + "/calls");
-        return JSON.stringify({ validation: meta.validation, tools: result.items.map(call => ({ ...call, requested_by: call.request_key?.startsWith("evidence:") ? "application" : "model" })), models: result.models }, null, 2);
-      });
-      container.append(trace, view);
-    }
-    if (item.role === "user" && item.status === "processing") container.append(node("div", "正在读取工具与证据…", "trace"));
-    box.append(container);
+    fresh.append(await renderMessage(item, session));
+    if (session !== state.session || generation !== state.messageLoad) return;
   }
+  if (changed) box.replaceChildren(fresh);
+  state.signature = signature; state.empty = !items.length;
+  startScreen();
   window.analysisWorkbench?.acceptMessages(items, session);
   const active = state.inflight.has(session) || items.some(item => item.status === "processing");
   window.analysisWorkbench?.renderFailure();
@@ -189,21 +208,20 @@ async function loadMessages() {
   if (active) state.messageTimer = setTimeout(() => {
     if (session === state.session) loadMessages().catch(error => { if (session === state.session) notice(error.message); });
   }, 2000);
+  if (!changed) return;
   box.scrollTop = box.scrollHeight;
   const latest = box.lastElementChild;
-  if (latest?.classList.contains("message")) {
-    box.scrollTop += latest.getBoundingClientRect().top - box.getBoundingClientRect().top - 20;
-  }
+  if (latest) box.scrollTop += latest.getBoundingClientRect().top - box.getBoundingClientRect().top - 24;
 }
-function sending(active, text = "正在调用模型与工具…") {
+function sending(active, text = "正在想…") {
   state.sending = active; $("send").disabled = active || !!window.analysisWorkbench?.blocked();
-  document.querySelectorAll("#analysis-kind,#analysis-method,#analysis-second,#analysis-compare,#remove-compare,#remove-data,#attach-data").forEach(element => { element.disabled = active; });
-  $("send-state").textContent = active ? text : "Ctrl / ⌘ + Enter 发送";
+  document.querySelectorAll("#analysis-kind,#analysis-method,#analysis-second,#analysis-compare,#remove-compare,#remove-data,#upload-data,.poster,.data-source").forEach(element => { element.disabled = active; });
+  $("send-state").textContent = active ? "" : "Ctrl + Enter 发送";
   document.querySelectorAll("button.retry-explanation").forEach(button => { button.disabled = active; });
   $("request-progress").classList.toggle("hidden", !active);
   $("request-progress-text").textContent = text;
   $("chat-form").setAttribute("aria-busy", String(active));
-  $("send").setAttribute("aria-label", active ? "正在发送，请等待回答" : "发送请求");
+  $("send").setAttribute("aria-label", active ? "正在回答" : "发送");
 }
 async function retryExplanation(item) {
   if (state.sending) return;
@@ -214,7 +232,7 @@ async function retryExplanation(item) {
   try { payload = JSON.parse(localStorage.getItem(key)); } catch {}
   if (!payload?.request_id) payload = { request_id: crypto.randomUUID() };
   localStorage.setItem(key, JSON.stringify(payload));
-  sending(true, "正在重新解释原问题；任务产物仍可查看…"); notice("");
+  sending(true, "正在重新回答…"); notice("");
   try {
     await api("/sessions/" + encodeURIComponent(session) + "/messages/" + encodeURIComponent(item.message_id) + "/retry", {
       method: "POST", body: JSON.stringify(payload)
@@ -229,6 +247,16 @@ async function retryExplanation(item) {
       sending(false); await loadMessages(); await refreshTasks();
     }
   }
+}
+// Show the question at once; if the request never lands, the text goes back into the input.
+function echo(content) {
+  const message = node("article", undefined, "message user echo"); message.append(node("div", content.trim(), "body"));
+  $("messages").append(message); $("prompt").value = "";
+  startScreen(); $("messages").scrollTop = $("messages").scrollHeight;
+}
+function restoreDraft(session, content) {
+  if (session === state.session) { if (!$("prompt").value) $("prompt").value = content; }
+  else if (!state.drafts.get(session)) state.drafts.set(session, content);
 }
 function clearSubmittedDraft(session, content) {
   if (state.drafts.get(session) === content) state.drafts.delete(session);
@@ -246,12 +274,14 @@ async function send(content) {
     request_id: crypto.randomUUID(), content, task_id: selectedTask, configuration_ref: configurationRef
   };
   localStorage.setItem(key, JSON.stringify(payload));
+  echo(content);
   try {
     const result = await api(route() + "/messages", { method: "POST", body: JSON.stringify(payload) });
     localStorage.removeItem(key); clearSubmittedDraft(session, content);
     window.governanceSettings?.acceptChange(result.configuration_change, session, selection).catch(error => notice(error.message));
   } catch (error) {
     if (error.body?.request_id === payload.request_id) { localStorage.removeItem(key); clearSubmittedDraft(session, content); }
+    else restoreDraft(session, content);
     if (error.body?.configuration_change) window.governanceSettings?.acceptChange(error.body.configuration_change, session, selection).catch(() => {});
     if (session === state.session) notice(error.message);
   } finally {
@@ -270,12 +300,17 @@ async function refreshTasks(autoExplain = true) {
     const page = await api(route() + "/tasks");
     if (session !== state.session) return;
     const select = $("task-select"); select.replaceChildren();
-    if (!page.items.length) select.append(new Option("尚无任务", ""));
-    for (const task of page.items) select.append(new Option((task.workflow === "analysis.v2" ? "分析任务" : "清洗任务") + " · " + (statuses[task.status] || task.status) + " · " + new Date(task.created_at).toLocaleString("zh-CN", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"}), task.task_id));
+    if (!page.items.length) select.append(new Option("还没有结果", ""));
+    for (const task of page.items) select.append(new Option((task.workflow === "analysis.v2" ? "分析" : "清洗") + " · " + clock(task.created_at), task.task_id));
     const selected = page.items.some(t => t.task_id === state.task) ? state.task : page.items[0]?.task_id || null;
     if (selected !== state.task) { state.task = selected; state.epoch++; resetResult(true); }
     select.value = state.task || "";
-    if (state.task) await loadTask(autoExplain);
+    startScreen();
+    if (!state.task) document.querySelector(".suggestions").hidden = true;
+    else {
+      showResult(document.body.classList.contains("has-result") || !narrow.matches && state.dismissed !== state.task);
+      await loadTask(autoExplain);
+    }
     if (session !== state.session) return;
     if (page.items.some(t => ["queued", "running"].includes(t.status))) state.timer = setTimeout(() => refreshTasks(autoExplain), 2000);
   } catch (error) {
@@ -288,11 +323,11 @@ async function refreshTasks(autoExplain = true) {
 function stageEntries(task) {
   const attempts = task.attempts || [];
   if (task.workflow !== "governance.v1") return attempts;
-  const result = Object.keys(stages).filter(stage => stage !== "published").flatMap(stage => {
+  const result = Object.keys(words.stages).filter(stage => stage !== "published").flatMap(stage => {
     const existing = attempts.filter(attempt => attempt.stage === stage);
     return existing.length ? existing : [{ stage, status: "pending", external_ids: [] }];
   });
-  return result.concat(attempts.filter(attempt => !(attempt.stage in stages)));
+  return result.concat(attempts.filter(attempt => !(attempt.stage in words.stages)));
 }
 function progressText(metric) {
   const { current, total, unit } = metric;
@@ -306,95 +341,48 @@ function progressText(metric) {
   return number(current) + " / " + number(total) + (unit === "rows" ? " 条" : " 个文件");
 }
 function renderStages(task) {
-  const list = $("attempts"), entries = stageEntries(task);
-  if (list.dataset.task !== task.task_id) { list.replaceChildren(); list.dataset.task = task.task_id; }
-  $("attempts-panel").classList.toggle("hidden", !entries.length);
-  const done = entries.filter(item => item.status === "succeeded").length;
-  $("attempts-summary").textContent = "查看执行阶段 · 已完成 " + done + " / " + entries.length;
-  $("attempts-note").textContent = ["queued", "running"].includes(task.status)
-    ? "每 2 秒刷新；处理量和 Map / Reduce 百分比来自后台实际记录。"
-    : "显示最后一次记录；阶段完成数不代表总耗时比例。";
-  const keep = new Set();
-  for (const [index, attempt] of entries.entries()) {
-    const key = attempt.stage + ":" + (attempt.sequence ?? index), title = stages[attempt.stage] || attempt.stage;
-    keep.add(key);
-    let item = [...list.children].find(child => child.dataset.key === key);
-    if (!item) {
-      item = node("li", undefined, "stage-item"); item.dataset.key = key; item.dataset.stage = attempt.stage;
-      const heading = node("div", undefined, "stage-heading");
-      heading.append(node("span", title, "stage-title"), node("span", undefined, "stage-state"));
-      item.append(heading, node("div", undefined, "stage-meters"), node("p", undefined, "stage-message"),
-        node("p", undefined, "stage-updated"), node("p", undefined, "stage-external footnote"));
-      list.insertBefore(item, list.children[index] || null);
-    }
-    item.dataset.status = attempt.status;
-    const status = attempt.status === "pending" ? (["failed", "unknown"].includes(task.status) ? "未执行" : "等待中") : statuses[attempt.status] || attempt.status;
-    item.querySelector(".stage-state").textContent = status;
-    const progress = attempt.progress;
-    let message = progress?.message || "";
-    if (attempt.status === "succeeded") message = progress ? "阶段完成" : "阶段已完成；历史任务未记录处理中计数。";
-    else if (attempt.status === "pending") message = task.status === "queued" ? "等待后台开始执行" : ["failed", "unknown"].includes(task.status) ? "前序任务停止，后续阶段未执行" : "等待前序阶段完成";
-    else if (attempt.status === "failed") message = "本阶段失败，进度停留在最后一次记录";
-    else if (attempt.status === "unknown") message = "执行状态待核查，进度停留在最后一次记录";
-    else if (!message) message = "正在执行，尚无可计量的进度";
-    item.querySelector(".stage-message").textContent = message;
-    const updated = progress?.updated_at;
-    item.querySelector(".stage-updated").textContent = updated ? "最近进度 " + new Date(updated).toLocaleTimeString("zh-CN") : "";
-    item.querySelector(".stage-external").textContent = (attempt.external_ids || []).join(" / ");
-    const meters = item.querySelector(".stage-meters");
-    const metrics = progress?.metrics?.length ? progress.metrics : [{ key: "state", label: status, fallback: true }];
-    const metricKeys = new Set(metrics.map(metric => metric.key));
-    for (const old of [...meters.children]) if (!metricKeys.has(old.dataset.key)) old.remove();
+  const entries = stageEntries(task), governance = task.workflow === "governance.v1", active = ["queued", "running"].includes(task.status);
+  $("attempts-panel").classList.toggle("hidden", !governance || !entries.length);
+  if (!governance) return;
+  $("attempts-panel").classList.toggle("done", task.status === "succeeded");
+  if ($("attempts-panel").dataset.state !== task.task_id + task.status) { $("attempts-panel").dataset.state = task.task_id + task.status; $("attempts-panel").open = task.status !== "succeeded"; }
+  const at = entries.findIndex(entry => ["running", "failed", "unknown"].includes(entry.status)), done = entries.filter(entry => entry.status === "succeeded").length;
+  const position = "第 " + ((at < 0 ? Math.min(done, entries.length - 1) : at) + 1) + " 步，共 " + entries.length + " 步";
+  $("attempts-summary").textContent = task.status === "succeeded" ? "清洗分了 " + entries.length + " 步，看看每步用了多久" : task.status === "queued" ? "在排队，马上开始" : active ? "正在清洗，" + position : "停在" + position;
+  $("attempts").replaceChildren(...entries.map(entry => {
+    const item = node("li"); item.dataset.status = entry.status;
+    item.append(node("strong", words.stages[entry.stage] || "其他处理"));
+    const text = entry.status === "succeeded" ? duration(entry.started_at, entry.ended_at) : entry.status === "pending" ? (active ? "" : "没有执行") : statuses[entry.status];
+    if (text) item.append(node("span", text));
+    if (entry.status !== "running") return item;
+    const metrics = entry.progress?.metrics?.length ? entry.progress.metrics : [{ label: "还没有可计量的进度", waiting: true }];
     for (const metric of metrics) {
-      let row = [...meters.children].find(child => child.dataset.key === metric.key);
-      if (!row) {
-        row = node("div", undefined, "stage-meter"); row.dataset.key = metric.key;
-        const label = node("div", undefined, "stage-meter-label");
-        label.append(node("span", undefined, "meter-title"), node("span", undefined, "meter-value"));
-        const bar = node("progress", undefined, "stage-progress");
-        row.append(label, bar); meters.append(row);
-      }
-      const bar = row.querySelector("progress"), text = metric.fallback ? "" : progressText(metric);
-      row.querySelector(".meter-title").textContent = metric.label;
-      row.querySelector(".meter-value").textContent = text;
-      bar.setAttribute("aria-label", title + " · " + metric.label);
-      if (metric.fallback) {
-        bar.max = 1;
-        if (attempt.status === "running") { bar.removeAttribute("value"); bar.setAttribute("aria-valuetext", "进度待上报"); }
-        else { bar.value = attempt.status === "succeeded" ? 1 : 0; bar.setAttribute("aria-valuetext", status); }
-      } else {
-        bar.max = Math.max(1, metric.total); bar.value = metric.total === 0 ? 1 : metric.current;
-        bar.setAttribute("aria-valuetext", text);
-      }
+      const row = node("div", undefined, "meter"), bar = node("progress"), value = metric.waiting ? "" : progressText(metric);
+      bar.setAttribute("aria-label", words.plain(metric.label));
+      if (!metric.waiting) { bar.max = Math.max(1, metric.total); bar.value = metric.total === 0 ? 1 : metric.current; }
+      row.append(node("span", words.plain(metric.label)), node("span", value), bar); item.append(row);
     }
-  }
-  for (const old of [...list.children]) if (!keep.has(old.dataset.key)) old.remove();
+    return item;
+  }));
 }
 async function loadTask(autoExplain = true) {
   const epoch = state.epoch, taskId = state.task;
   const task = await api(route() + "/tasks/" + taskId);
   if (epoch !== state.epoch || taskId !== state.task) return;
   state.detail = task;
-  if (window.analysisWorkbench?.blocked()) { window.analysisWorkbench.renderFailure(); return; }
-  $("task-configuration-panel").classList.toggle("hidden", !task.configuration);
-  if (task.configuration) {
-    const c = task.configuration;
-    $("task-configuration-summary").textContent = "时效参照：" + utc(c.metrics.reference_time) + "；窗口 " + number(c.metrics.window_seconds / 86400) + " 天。以下为受理时固定的参数。";
-    $("task-configuration").textContent = JSON.stringify({ name: task.configuration_name, ref: task.configuration_ref, configuration: c, config_refs: task.config_refs }, null, 2);
-  }
-  $("task-status").replaceChildren(node("span", statuses[task.status], "badge " + task.status), node("span", stages[task.stage] || "等待后台 worker 认领"));
-  $("task-error").textContent = task.error || ""; $("task-error").classList.toggle("hidden", !task.error);
+  $("task-error").textContent = words.plain(task.error || ""); $("task-error").classList.toggle("hidden", !task.error || task.workflow === "analysis.v2");
+  $("task-configuration-panel").classList.toggle("hidden", !task.configuration || task.workflow === "analysis.v2");
+  if (task.configuration) renderConfiguration(task);
   renderStages(task);
-  $("analysis-task-summary").classList.add("hidden");
+  document.querySelector(".suggestions").hidden = task.workflow === "analysis.v2";
   if (task.workflow === "analysis.v2") {
     resetResult(); state.detail = task;
-    $("quality-empty").classList.add("hidden");
     $("analysis-task-summary").classList.remove("hidden");
     await window.analysisWorkbench?.renderTask(task, epoch);
     return;
   }
-  $("overview").classList.remove("analysis-overview");
-  document.body.classList.remove("analysis-view");
+  resultKind("clean", ["queued", "running"].includes(task.status) ? "正在清洗" : undefined); $("analysis-task-summary").classList.add("hidden");
+  taskStatus(task.status, task.status === "succeeded" ? elapsed(task) : "");
   if (task.status !== "succeeded") { resetResult(); state.detail = task; return; }
   if (state.qualityTask !== taskId) {
     const result = await api(route() + "/tasks/" + taskId + "/quality");
@@ -403,6 +391,23 @@ async function loadTask(autoExplain = true) {
     await window.analysisWorkbench?.refreshSources(state.session);
   }
   if (autoExplain && !state.sending && !state.explained.has(taskId)) explain(taskId).catch(error => notice(error.message));
+}
+function elapsed(task) {
+  const times = (task.attempts || []).filter(attempt => attempt.started_at && attempt.ended_at), text = times.length && duration(times[0].started_at, times.at(-1).ended_at);
+  return text ? "用了 " + text : "";
+}
+function renderConfiguration(task) {
+  const { rules, metrics, split } = task.configuration, weights = metrics.table_weights;
+  const extra = [["quarantine_zip_warnings", "邮编写法少见"], ["quarantine_title_warnings", "片名缺年份"], ["quarantine_encoding_warnings", "疑似乱码"]].filter(([key]) => rules[key]).map(([, text]) => text);
+  const values = {
+    "方案": task.configuration_name || "默认方案",
+    "接受的评分时间": utc(rules.timestamp_min) + " 到 " + utc(rules.timestamp_max),
+    "额外隔离": extra.join("、") || "没有",
+    "怎样算新评分": utc(metrics.reference_time) + " 之前 " + number(metrics.window_seconds / 86400) + " 天内",
+    "三张表的权重": weights ? "用户 " + weights.users + "，电影 " + weights.movies + "，评分 " + weights.ratings : "一样重",
+    "训练期截止": utc(split.train_end), "验证期截止": utc(split.validation_end),
+  };
+  $("task-configuration").replaceChildren(...Object.entries(values).flatMap(([key, value]) => [node("dt", key), node("dd", value)]));
 }
 async function explain(taskId, attempt = 0) {
   if (taskId !== state.task || state.explained.has(taskId)) return;
@@ -414,98 +419,122 @@ async function explain(taskId, attempt = 0) {
     if (error.status === 409 && attempt < 15) {
       state.explained.delete(taskId); setTimeout(() => explain(taskId, attempt + 1), 2000); return;
     }
-    notice("任务产物已就绪。结果解释：" + error.message);
+    notice("清洗已经完成，但没能自动讲解结果：" + error.message);
   }
   if (session === state.session) await loadMessages();
 }
-function renderQuality(value, task) {
-  sampleDisclosure.reset(); exampleDisclosure.reset();
-  $("quality-empty").classList.add("hidden"); $("quality").classList.remove("hidden"); $("metrics").replaceChildren();
-  $("dispositions").replaceChildren();
-  for (const table of ["users", "movies", "ratings"]) {
-    const d = value.after.dispositions[table], row = node("tr");
-    const values = [labels[table], number(value.before.tables[table].rows), number(value.after.tables[table].rows), number(d.repaired || 0), number(d.deduplicated || 0), number(d.quarantined || 0)];
-    values.forEach(v => row.append(node("td", v))); $("dispositions").append(row);
-  }
-  $("method").replaceChildren();
-  const reference = value.configuration.metrics;
-  const weights = reference.table_weights;
-  const aggregation = weights ? "按用户:电影:评分 = " + weights.users + ":" + weights.movies + ":" + weights.ratings + " 汇总" : "按三表等权汇总";
-  $("method").append(node("p", "Accurate / Complete / Unique / Consistent " + aggregation + "；空表不可评价。时效性只评价评分，以 " +
-    utc(reference.reference_time) + " 为参照，回看 " + reference.window_seconds / 86400 + " 天。", "method-line"));
-  for (const table of ["users", "movies", "ratings"]) {
-    for (const dimension of Object.keys(dimensions)) {
-      const a = value.before.tables[table].metrics[dimension], b = value.after.tables[table].metrics[dimension];
-      $("method").append(node("p", labels[table] + " · " + dimensions[dimension] + "：" +
-        (a.population === undefined ? "不适用" : number(a.passed) + " / " + number(a.population)) + " → " +
-        (b.population === undefined ? "不适用" : number(b.passed) + " / " + number(b.population)), "method-line"));
-    }
-    const reasons = value.after.reasons[table];
-    for (const [reason, count] of Object.entries(reasons)) $("method").append(node("p", labels[table] + " · " + reason + "：" + number(count) + " 次（标签可重叠）", "method-line"));
-  }
-  value.limitations.forEach(text => $("method").append(node("p", text, "method-line")));
-  $("downloads").replaceChildren();
-  for (const artifact of task.artifacts) for (const file of artifact.files) {
-    const link = node("a");
-    const icon = node("span", "↓", "file-icon"); icon.setAttribute("aria-hidden", "true");
-    const size = node("span", fileSize(file.size_bytes), "file-size"); size.setAttribute("aria-hidden", "true");
-    link.append(icon, node("span", file.name, "file-name"), size);
-    link.href = "/api/v1" + artifactRoute(artifact.ref) + "/download?file_name=" + encodeURIComponent(file.name);
-    link.setAttribute("download", file.name); $("downloads").append(link);
-  }
-  $("versions").textContent = JSON.stringify({ task_id: task.task_id, input: value.input_ref, cleaned: value.cleaned_ref, config_refs: value.config_refs, configuration: value.configuration }, null, 2);
-  $("issue-rule").replaceChildren();
-  for (const table of ["users", "movies", "ratings"]) for (const reason of Object.keys(value.after.reasons[table])) {
-    $("issue-rule").append(new Option(labels[table] + " · " + reason, table + "/" + reason));
-  }
-  renderWorkspace(value, task);
+const samples = {
+  movies: [["片名", item => item.title], ["类型", item => item.genres.map(words.genre).join("、")]],
+  users: [["性别", item => item.gender === "F" ? "女" : "男"], ["年龄", item => words.people.age[item.age_code] || "其他"], ["职业", item => words.people.work[item.occupation_code] || "其他"], ["邮编", item => item.zip_code]],
+  ratings: [["用户", item => item.user_id], ["电影", item => item.movie_id], ["评分", item => item.rating + " 分"], ["时间", item => utc(item.timestamp)]],
+};
+// A small tab row over the three tables; `show` draws the chosen one.
+function tableTabs(box, order, show) {
+  const choose = button => {
+    for (const other of box.children) other.setAttribute("aria-pressed", String(other === button));
+    show(button.dataset.table);
+  };
+  box.replaceChildren(...order.map(table => {
+    const button = node("button", labels[table]); button.type = "button"; button.dataset.table = table;
+    button.addEventListener("click", () => choose(button)); return button;
+  }));
+  choose(box.firstElementChild);
 }
-function renderWorkspace(value, task) {
-  sectionLinks[1].href = "#quality-area";
-  sectionLinks[2].href = "#evidence-area";
-  const input = value.before.tables.ratings.rows;
-  const retained = value.after.tables.ratings.rows;
-  const quarantined = value.after.dispositions.ratings.quarantined || 0;
-  const files = task.artifacts.flatMap(artifact => artifact.files);
-  $("summary-retained").textContent = number(retained);
-  $("summary-input").textContent = "原始 " + number(input) + " 条";
-  $("summary-quarantined").textContent = number(quarantined);
-  $("summary-loss").textContent = input > 0 ? "占原始评分的 " + (quarantined / input * 100).toFixed(2) + "%" : "原始评分为空";
-  $("summary-files").textContent = number(files.length);
-  $("summary-evidence").textContent = "数据、报告与来源";
-  $("overview-state").textContent = "来自当前已发布任务";
-  $("context-caption").textContent = "围绕任务 " + task.task_id.slice(0, 8) + " 继续追问";
+function renderQuality(value, task) {
+  const epoch = state.epoch, { before, after } = value, ratings = after.dispositions.ratings, input = before.tables.ratings.rows;
+  $("quality").classList.remove("hidden");
+  $("summary-retained").textContent = number(after.tables.ratings.rows);
+  const parts = [["kept", "留下", after.tables.ratings.rows], ["deduplicated", "去重", ratings.deduplicated || 0], ["quarantined", "隔离", ratings.quarantined || 0]].filter(part => part[2] > 0);
+  const share = count => input ? (count / input * 100).toFixed(1) + "%" : "—";
+  $("summary-flow").replaceChildren(...parts.map(([kind, label, count]) => {
+    const part = node("span", undefined, kind);
+    if (count / input > .1) part.append(node("b", label), share(count));
+    part.style.flex = count + " 0 0"; part.title = label + " " + number(count) + " 条"; return part;
+  }));
+  $("summary-flow").setAttribute("aria-label", parts.map(([, label, count]) => label + " " + number(count) + " 条").join("，"));
+  $("summary-text").textContent = "原始数据有 " + number(input) + " 条评分，" + parts.slice(1).map(([, label, count]) => label + "了 " + number(count) + " 条").join("，") + "。隔离的记录不会丢，单独存着，可以下载查看。";
 
-  $("metrics").replaceChildren();
-  for (const [key, label] of Object.entries(dimensions)) {
-    const before = value.before.overall[key].score, after = value.after.overall[key].score;
-    const metric = node("article", undefined, "metric");
-    metric.dataset.dimension = key;
-    const heading = node("div", undefined, "metric-heading");
-    heading.append(node("h3", label), node("span", key));
-    const result = node("div", undefined, "metric-value");
-    result.append(node("strong", score(after)), node("span", "分"));
-    const previous = node("div", "清洗前 " + score(before), "metric-history");
-    const bars = node("div", undefined, "metric-bars");
-    for (const [v, kind] of [[before, "before"], [after, "after"]]) {
-      const bar = node("progress", undefined, "bar " + kind);
-      bar.max = 100; bar.value = Number.isFinite(v) ? v : 0;
-      bar.setAttribute("aria-label", label + (kind === "before" ? "清洗前 " : "清洗后 ") + score(v));
-      if (!Number.isFinite(v)) bar.setAttribute("aria-valuetext", "不可评价");
-      bars.append(bar);
+  $("metrics").replaceChildren(...Object.entries(dimensions).map(([key, label]) => {
+    const a = before.overall[key].score, b = after.overall[key].score;
+    const metric = node("div", undefined, "metric"), track = node("div", undefined, "track");
+    metric.dataset.dimension = key; track.setAttribute("aria-hidden", "true");
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      const link = node("b"); link.style.left = Math.min(a, b) + "%"; link.style.width = Math.abs(b - a) + "%"; track.append(link);
     }
-    const delta = Number.isFinite(before) && Number.isFinite(after) ? after - before : null;
-    const deltaText = delta === null ? "变化不可评价" : delta === 0 ? "持平" : (delta > 0 ? "↑ " : "↓ ") + Math.abs(delta).toFixed(3);
-    const change = node("span", deltaText, "metric-delta" + (delta !== null && delta < 0 ? " decline" : ""));
-    change.setAttribute("aria-label", delta === null ? "变化不可评价" : "变化 " + (delta > 0 ? "+" : "") + delta.toFixed(3) + " 分");
-    metric.append(heading, result, bars, previous, change);
-    $("metrics").append(metric);
-  }
-  const guide = node("aside", undefined, "metric-guide");
-  guide.append(node("span", "读懂这些分数"), node("p", "满分代表通过已实现的约束。历史数据的时效性需要单独看待。"));
-  $("metrics").append(guide);
+    for (const [v, kind] of [[a, "before"], [b, "after"]]) if (Number.isFinite(v)) { const dot = node("i", undefined, kind); dot.style.left = v + "%"; track.append(dot); }
+    const result = node("p"); result.append(node("span", score(a)), node("span", "→", "arrow"), node("strong", score(b)));
+    result.firstChild.title = "清洗前"; result.lastChild.title = "清洗后";
+    metric.append(node("h4", label), track, result); return metric;
+  }));
 
+  tableTabs($("reason-tables"), ["ratings", "users", "movies"], table => renderReasons(value, task, table, epoch));
+  $("dispositions").replaceChildren(...["ratings", "users", "movies"].map(table => {
+    const d = after.dispositions[table], row = node("tr"), head = node("th", labels[table]); head.scope = "row"; row.append(head);
+    for (const count of [before.tables[table].rows, after.tables[table].rows, d.repaired || 0, d.deduplicated || 0, d.quarantined || 0]) row.append(node("td", number(count)));
+    return row;
+  }));
   renderSplits(value);
+  tableTabs($("sample-tables"), ["movies", "users", "ratings"], table => renderSample(task, table, epoch));
+  $("downloads").replaceChildren(...task.artifacts.flatMap(artifact => artifact.files.map(file => {
+    const link = node("a"), name = words.files[file.name] || "其他结果文件";
+    link.append(node("strong", name), node("span", file.name.split(".").pop().toUpperCase() + " · " + fileSize(file.size_bytes)));
+    link.href = "/api/v1" + artifactRoute(artifact.ref) + "/download?file_name=" + encodeURIComponent(file.name);
+    link.setAttribute("download", file.name); return link;
+  })));
+  renderMethod(value);
+}
+function renderReasons(value, task, table, epoch) {
+  const entries = Object.entries(value.after.reasons[table]).sort((a, b) => b[1] - a[1]), most = entries[0]?.[1] || 1;
+  const warnings = Object.entries(value.after.warnings?.[table] || {});
+  $("reasons").replaceChildren(...entries.map(([code, count]) => {
+    const item = node("div", undefined, "reason"), button = node("button"), bar = node("i"), view = node("div", undefined, "examples hidden");
+    button.type = "button"; button.setAttribute("aria-expanded", "false"); bar.style.width = Math.max(.6, count / most * 100) + "%";
+    button.append(node("span", words.rule(code)), node("span", number(count) + " 次"), bar);
+    button.addEventListener("click", async () => {
+      const open = view.classList.toggle("hidden") === false; button.setAttribute("aria-expanded", String(open));
+      if (!open || view.children.length) return;
+      view.append(node("p", "正在读取…", "note"));
+      try {
+        const report = task.artifacts.find(artifact => artifact.kind === "quality_report");
+        const result = await api(artifactRoute(report.ref) + "?mode=examples&limit=3&reason=" + encodeURIComponent(table + "/" + code));
+        if (epoch !== state.epoch) return;
+        view.replaceChildren(...result.data.value.items.map(example => {
+          const line = node("p"), others = example.reasons.filter(reason => reason !== code).map(words.rule);
+          line.append(node("code", example.raw_preview), node("span", "原始数据第 " + number(example.source_ref.line) + " 行" + (others.length ? "，同时" + others.join("、") : ""))); return line;
+        }));
+        if (!view.children.length) view.append(node("p", "没有留下例子。", "note"));
+      } catch (error) { view.replaceChildren(node("p", error.message, "note")); }
+    });
+    item.append(button, view); return item;
+  }));
+  if (!entries.length) $("reasons").append(node("p", "没有发现问题。", "note"));
+  if (warnings.length) $("reasons").append(node("p", "另外提醒了 " + warnings.map(([code, count]) => words.rule(code) + " " + number(count) + " 条").join("、") + "。是否隔离由清洗方案决定。", "note"));
+}
+async function renderSample(task, table, epoch) {
+  const box = $("sample"), artifact = task.artifacts.find(item => item.kind === "cleaned_dataset");
+  box.dataset.table = table; box.setAttribute("aria-busy", "true");
+  try {
+    const value = await api(artifactRoute(artifact.ref) + "?mode=sample&limit=5&file_name=" + table + ".jsonl");
+    if (epoch !== state.epoch || box.dataset.table !== table) return;
+    const element = node("table"), head = node("thead"), row = node("tr"), body = node("tbody");
+    for (const [title] of samples[table]) row.append(node("th", title, "text"));
+    for (const item of value.data.value.items) { const line = node("tr"); for (const [, get] of samples[table]) line.append(node("td", String(get(item)), "text")); body.append(line); }
+    head.append(row); element.append(head, body); box.replaceChildren(element);
+  } catch (error) { if (epoch === state.epoch && box.dataset.table === table) box.replaceChildren(node("p", error.message, "note")); }
+  finally { if (box.dataset.table === table) box.setAttribute("aria-busy", "false"); }
+}
+function renderMethod(value) {
+  const wrap = node("div", undefined, "table-scroll"), table = node("table"), head = node("thead"), row = node("tr"), body = node("tbody"), list = node("ul");
+  for (const [title, kind] of [["通过检查的数量", "text"], ["清洗前"], ["清洗后"]]) row.append(node("th", title, kind));
+  const ratio = metric => metric.population === undefined ? "—" : number(metric.passed) + " / " + number(metric.population);
+  for (const name of ["ratings", "users", "movies"]) for (const [key, label] of Object.entries(dimensions)) {
+    const a = value.before.tables[name].metrics[key], b = value.after.tables[name].metrics[key];
+    if (a.population === undefined && b.population === undefined) continue;
+    const line = node("tr"); line.append(node("td", labels[name] + " · " + label, "text"), node("td", ratio(a)), node("td", ratio(b))); body.append(line);
+  }
+  head.append(row); table.append(head, body); wrap.append(table); wrap.tabIndex = 0;
+  for (const text of value.limitations) list.append(node("li", words.plain(text)));
+  $("method").replaceChildren(node("h4", "分数怎么来的"), node("p", "每一项都是“通过检查的数量 ÷ 应该检查的数量”，再把三张表按权重合起来。时效性只看评分。", "note"), wrap, node("h4", "这些分数说明不了的"), list);
 }
 function fileSize(bytes) {
   if (!Number.isFinite(bytes)) return "下载";
@@ -514,69 +543,62 @@ function fileSize(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 function renderSplits(value) {
-  const names = { train: "训练集", validation: "验证集", test: "测试集" };
-  const splits = value.after.splits;
-  const total = Object.keys(names).reduce((sum, key) => sum + (splits[key] || 0), 0);
-  const box = $("splits"); box.replaceChildren();
-  const heading = node("div", undefined, "split-heading");
-  heading.append(node("h3", "按时间划分"), node("span", "仅统计范围，未另存分区文件"));
-  box.append(heading);
-  const chart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  chart.setAttribute("viewBox", "0 0 1000 12"); chart.setAttribute("preserveAspectRatio", "none");
-  chart.setAttribute("class", "split-bar"); chart.setAttribute("role", "img");
-  chart.setAttribute("aria-label", Object.entries(names).map(([key, name]) => name + " " + number(splits[key]) + " 条").join("，"));
-  let x = 0;
-  for (const key of Object.keys(names)) {
-    const width = total ? splits[key] / total * 1000 : 0;
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    for (const [name, val] of Object.entries({ x, y: 0, width, height: 12, class: "split-" + key })) rect.setAttribute(name, val);
-    chart.append(rect); x += width;
+  const { train_end: t1, validation_end: t2 } = value.configuration.split, day = stamp => utc(stamp).slice(0, 10);
+  const parts = [["train", "训练集", "到 " + day(t1) + " 为止"], ["validation", "验证集", day(t1) + " 之后到 " + day(t2)], ["test", "测试集", day(t2) + " 之后"]];
+  const bar = node("div", undefined, "split-bar"), legend = node("div", undefined, "split-legend"); bar.setAttribute("aria-hidden", "true");
+  for (const [key, name, when] of parts) {
+    const count = value.after.splits[key] || 0, part = node("i", undefined, key), item = node("p", undefined, key);
+    part.style.flex = count + " 0 0"; if (count) bar.append(part);
+    item.append(node("span", name), node("strong", number(count), "figure"), node("small", when)); legend.append(item);
   }
-  const legend = node("div", undefined, "split-legend");
-  for (const [key, name] of Object.entries(names)) {
-    const item = node("div", undefined, "split-item " + key);
-    item.append(node("span", name), node("strong", number(splits[key])));
-    legend.append(item);
-  }
-  const boundaries = node("p", "T1 " + utc(value.configuration.split.train_end) + "；T2 " + utc(value.configuration.split.validation_end), "split-boundaries");
-  box.append(chart, legend, boundaries);
+  $("splits").replaceChildren(bar, legend);
 }
-sectionLinks.forEach(link => link.addEventListener("click", () => {
-  sectionLinks.forEach(item => item.removeAttribute("aria-current"));
-  link.setAttribute("aria-current", "location");
-}));
 $("chat-form").addEventListener("submit", event => { event.preventDefault(); send($("prompt").value).catch(error => notice(error.message)); });
 $("prompt").addEventListener("keydown", event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); $("chat-form").requestSubmit(); } });
-$("suggest-run").addEventListener("click", () => { $("prompt").value = "请使用当前选择的治理方案清洗 MovieLens 1M，评估前后五维质量，并说明处理的问题与局限。"; $("prompt").focus(); });
+$("suggest-run").addEventListener("click", () => { $("prompt").value = "请使用当前选择的清洗方案清洗 MovieLens 1M，评估前后五维质量，并说明处理的问题与局限。"; $("prompt").focus(); });
 $("suggest-explain").addEventListener("click", () => { $("prompt").value = "请读取当前任务的实际指标，解释分数变化和数据处置，并说明哪些问题仍无法核实。"; $("prompt").focus(); });
-$("new-session").addEventListener("click", () => newSession().catch(error => notice(error.message)));
+$("new-session").addEventListener("click", () => document.body.classList.contains("is-start") && !state.sending ? $("prompt").focus() : newSession().catch(error => notice(error.message)));
 $("refresh").addEventListener("click", () => { state.qualityTask = null; refreshTasks(false); loadMessages().catch(error => notice(error.message)); });
 $("task-select").addEventListener("change", () => { state.task = $("task-select").value || null; state.epoch++; resetResult(true); if (state.task) loadTask(false).catch(error => notice(error.message)); });
-const sampleDisclosure = createDisclosure($("load-sample"), $("sample"), "收起样例", async () => {
-  const artifact = state.detail.artifacts.find(item => item.kind === "cleaned_dataset");
-  const value = await api(artifactRoute(artifact.ref) + "?mode=sample&limit=3&file_name=" + $("sample-table").value + ".jsonl");
-  return JSON.stringify(value.data.value, null, 2);
+$("open-result").addEventListener("click", () => showResult(true, true));
+$("close-result").addEventListener("click", () => { showResult(false, true); $("open-result").focus(); });
+$("open-menu").addEventListener("click", () => { $("open-menu").setAttribute("aria-expanded", String(document.body.classList.toggle("menu-open"))); });
+document.querySelector(".rail").addEventListener("click", event => { if (event.target.closest("button:not(#open-menu),a")) { document.body.classList.remove("menu-open"); $("open-menu").setAttribute("aria-expanded", "false"); } });
+for (const poster of document.querySelectorAll(".poster")) poster.addEventListener("click", () => {
+  if (poster.dataset.kind === "clean") { window.analysisWorkbench?.start(null); $("suggest-run").click(); }
+  else window.analysisWorkbench?.start({ predict: "classification", cluster: "clustering", reduce: "reduction" }[poster.dataset.kind]).catch(error => notice(error.message));
 });
-const exampleDisclosure = createDisclosure($("load-example"), $("examples"), "收起依据", async () => {
-  const artifact = state.detail.artifacts.find(item => item.kind === "quality_report");
-  const value = await api(artifactRoute(artifact.ref) + "?mode=examples&limit=3&reason=" + encodeURIComponent($("issue-rule").value));
-  return JSON.stringify(value.data.value, null, 2);
-});
-$("sample-table").addEventListener("change", sampleDisclosure.reset);
-$("issue-rule").addEventListener("change", exampleDisclosure.reset);
+async function loadRecent() {
+  const items = [];
+  // Conversations that never got a question are not worth listing.
+  for (let offset = 0; offset < 100 && items.length < 7; offset += 25) {
+    const page = await api("/sessions?offset=" + offset + "&limit=25");
+    items.push(...page.items.filter(item => item.message_count)); if (!page.has_more) break;
+  }
+  $("recent-sessions").replaceChildren(...items.slice(0, 7).map(item => {
+    const button = node("button", words.plain(item.preview || item.title).trim().split("\n")[0] || "没有标题的对话"); button.type = "button";
+    button.dataset.sessionId = item.session_id; button.setAttribute("aria-current", String(item.session_id === state.session));
+    button.addEventListener("click", () => openSession(item.session_id).catch(error => notice(error.message)));
+    return button;
+  }));
+  $("recent-title").classList.toggle("hidden", !items.length);
+}
 function updateModelState(status) {
-  const provider = { auto: "自动主备", primary: "主服务", backup: "备用服务" }[status.model_provider];
-  $("model-state").textContent = status.model_configured ? (status.model_name || status.backup_model_name || "已配置模型") + " · " + provider : "模型尚未配置";
+  $("model-state").textContent = status.model_configured ? "由 " + (status.model_name || status.backup_model_name || "已配置的模型") + " 回答" : "还没有配置模型";
 }
 (async () => {
-  sending(true, "正在读取会话…");
+  sending(true, "正在准备…");
   const status = await api("/status");
   updateModelState(status);
-  const requested = new URLSearchParams(location.search).get("session");
-  const previous = requested || localStorage.getItem("movielens-session");
-  if (previous) {
-    try { await openSession(previous); return; }
+  const requested = new URLSearchParams(location.search).get("session"), last = localStorage.getItem("movielens-session");
+  if (requested) {
+    try { await openSession(requested); return; }
     catch (error) { if (error.status !== 404) throw error; }
+  }
+  // Opening the site starts clean; an unused conversation from last time is reused rather than left behind.
+  if (last) {
+    const unused = await api("/sessions/" + encodeURIComponent(last) + "/messages?offset=0").then(page => !page.items.length, () => false);
+    if (unused) { await openSession(last); return; }
   }
   await newSession();
 })().catch(error => notice(error.message));

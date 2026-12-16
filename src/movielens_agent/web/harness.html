@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>调用对照 · MovieLens 实验室</title>
+  <link rel="preload" href="/static/display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/harness.css">
+  <script defer src="/static/words.js"></script>
+  <script defer src="/static/harness-cloud.js"></script>
+  <script defer src="/static/harness.js"></script>
+</head>
+<body data-kind="reduce">
+  <header class="rail">
+    <a class="brand" href="/"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" fill="#1a1820"/><path d="M0 30V22L30 4V30Z" fill="#ffc02e"/><circle cx="11" cy="10" r="5.5" fill="#fff"/><circle cx="21" cy="21" r="5.5" fill="#d6391f"/></svg><span>MovieLens 实验室</span></a>
+    <nav class="always" aria-label="页面">
+      <a href="/"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5h14v9.5H9l-4 3v-3H3Z"/></svg>对话</a>
+      <a href="/harness" class="harness-link" aria-current="page"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h9M3 14h5"/></svg>调用对照</a>
+    </nav>
+  </header>
+  <main class="page">
+    <header class="intro">
+      <h1>同一道题，两种做法</h1>
+      <p>标准调用把每次的完整结果都还给模型。PTC 让模型写一段程序，服务器算完只送回摘要。数据、模型和题目都一样，看看谁更省。</p>
+      <div class="intro-tools">
+        <div class="segments" role="group" aria-label="看哪里的结果">
+          <button id="live-tab" aria-pressed="true" type="button">现场跑一次</button>
+          <button id="history-tab" aria-pressed="false" type="button">看历史记录</button>
+        </div>
+        <a id="pdf" class="button secondary" href="35.pdf" download="实验报告.pdf" hidden>下载实验报告</a>
+      </div>
+    </header>
+    <div id="cases" role="group" aria-label="选一道题">
+      <button type="button" data-case="2.1" data-kind="reduce"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>单类降维</strong><span>只看动作片观众</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="2.2" data-kind="reduce" aria-pressed="true"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>十类降维</strong><span>十种电影各算一遍</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="3.1" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>单类分群</strong><span>只看动作片观众</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="3.2" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>十类分群</strong><span>十种电影各算一遍</span></span><b class="case-saving"></b></button>
+    </div>
+    <section id="launcher" aria-labelledby="experiment">
+      <div><h2 id="experiment">十类降维</h2><p id="description"></p></div>
+      <div class="actions"><label class="sr-only" for="mode">用哪种做法</label>
+        <select id="mode"><option value="both">两种都跑</option><option value="standard">只跑标准调用</option><option value="ptc">只跑 PTC</option></select>
+        <button id="run" type="button" disabled>开始</button>
+      </div>
+    </section>
+    <aside id="job" hidden aria-live="polite"></aside>
+    <p id="notice" class="note" role="status">正在连接服务器…</p>
+    <section id="progress" class="columns" aria-label="进度" hidden></section>
+    <div id="lab" hidden>
+      <section class="score" aria-label="用了多少 Token">
+        <div id="headline"></div>
+        <div id="bars"></div>
+      </section>
+      <section id="traces">
+        <div class="heading">
+          <h2>调用轨迹</h2><span id="source" class="badge"></span>
+          <div class="actions">
+            <button id="back" class="secondary round" type="button" aria-label="上一步">←</button><span id="position" aria-live="polite"></span>
+            <button id="next" class="secondary round" type="button" aria-label="下一步">→</button><button id="play" class="secondary" type="button">自动播放</button>
+          </div>
+        </div>
+        <div id="timeline"></div>
+        <div id="stages" class="segments" role="group" aria-label="选择步骤"></div>
+        <div id="lanes" class="columns"></div>
+        <p id="records" class="note"></p>
+      </section>
+      <section id="evidence">
+        <div class="heading"><h2>算出来的结果</h2><button id="csv" type="button" class="secondary">导出表格</button></div>
+        <div id="verdict"></div>
+        <div id="table"></div>
+        <div id="drill"></div>
+      </section>
+      <section id="all"><h2>四道题放在一起看</h2><div id="overview"></div></section>
+    </div>
+  </main>
+  <div id="tip" role="tooltip" hidden></div>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form id="form"><h2 id="confirm-title">要开始了</h2><p id="target"></p>
+      <p id="cost" class="note">这会真的调用模型，产生费用。跑的时候可以先去看历史记录。</p>
+      <label id="code-field" hidden>演示授权码<input id="code" type="password" minlength="12" maxlength="128" autocomplete="off"></label>
+      <div class="actions"><button type="button" class="secondary" id="cancel">取消</button><button id="submit">确认并开始</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

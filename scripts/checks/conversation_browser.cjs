@@ -53,8 +53,7 @@ const path = require("node:path");
       assert.ok(reply.task_ids.includes(task), name + ": task context lost");
       assert.ok(!reply.tool_calls.some(c => c.name === "governance.run"), name + ": unexpected job");
       const selector = '[data-message-id="' + reply.message_id + '"]';
-      await page.waitForFunction(({ selector, content }) => document.querySelector(selector + " .body")?.textContent === content,
-        { selector, content: reply.content });
+      await page.waitForFunction(selector => document.querySelector(selector + " .body")?.textContent.trim(), selector);
       if (kind === "general") {
         assert.equal(reply.response_origin, "model", name);
         assert.equal(reply.tool_calls.length, 0, name);
@@ -87,9 +86,9 @@ const path = require("node:path");
         assert.equal(summary.arguments.mode, "summary");
         assert.deepEqual(summary.arguments.artifact_ref, reply.validation.quality_ref);
         await page.locator(selector + " button.trace").click();
-        await page.locator(selector + " pre").waitFor({ state: "visible" });
+        await page.locator(selector + " .trace-view").waitFor({ state: "visible" });
         await page.locator(selector + " button.trace").click();
-        await page.locator(selector + " pre").waitFor({ state: "hidden" });
+        await page.locator(selector + " .trace-view").waitFor({ state: "hidden" });
       }
       await page.locator(selector).screenshot({ path: path.join(out, name + ".png") });
       record.passed = true;

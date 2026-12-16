@@ -32,6 +32,7 @@ from ..analysis.config import AnalysisSelection
 from ..analysis.uploads import attach_source, import_zip, MAX_UPLOAD, attachment_state, DataPrerequisiteError
 from ..tools.registry import ToolRejected
 from .analysis_export import report_html
+from .harness import install_harness
 
 
 class SessionInput(Contract):
@@ -507,6 +508,8 @@ def create_app(settings=None, model=None):
     @app.get("/")
     def index():
         return FileResponse(web / "index.html")
+
+    install_harness(app, web, preferences)
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon():

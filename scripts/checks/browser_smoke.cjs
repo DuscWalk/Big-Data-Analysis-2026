@@ -31,15 +31,20 @@ const crypto = require("node:crypto");
     const expected = report.data.value.after.tables.ratings.rows.toLocaleString("zh-CN");
     assert.ok((await page.locator("#dispositions").innerText()).includes(expected));
     assert.equal(await page.locator("#downloads a").count(), task.artifacts.reduce((n,a) => n+a.files.length,0));
-    await page.locator("#load-sample").click();
-    await page.locator("#sample").waitFor({ state: "visible" });
-    assert.equal(JSON.parse(await page.locator("#sample").innerText()).items.length, 3);
-    await page.locator("#load-example").click();
-    await page.locator("#examples").waitFor({ state: "visible" });
-    assert.ok(JSON.parse(await page.locator("#examples").innerText()).items.length > 0);
+    for (const table of ["users", "ratings", "movies"]) {
+      await page.locator("#sample-tables button[data-table='" + table + "']").click();
+      await page.waitForFunction(() => document.querySelector("#sample").getAttribute("aria-busy") === "false");
+      assert.equal(await page.locator("#sample tbody tr").count(), 5);
+    }
+    await page.locator("#reasons .reason > button").first().click();
+    await page.locator("#reasons .examples code").first().waitFor({ state: "visible" });
+    // Identifiers, hashes and file names belong in downloads, not on the page.
+    const internal = /\b[0-9a-f]{12,}\b|sha-?256|\b[\w-]+\.jsonl?\b|\bR\d\d_[A-Z_]+/;
+    assert.ok(!internal.test(await page.locator("#results").innerText()));
+    assert.ok(!internal.test((await page.locator("#messages .assistant").allInnerTexts()).join("\n")));
     const file = task.artifacts.flatMap(a => a.files).find(f => f.name === "quality.json");
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("link", { name: "quality.json", exact: true }).click();
+    await page.locator('#downloads a[download="quality.json"]').click();
     const download = await downloadPromise;
     const saved = path.join(out, "download-quality.json");
     await download.saveAs(saved);

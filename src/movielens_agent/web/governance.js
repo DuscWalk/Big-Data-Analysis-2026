@@ -8,17 +8,22 @@
   const readTime = id => Math.round(new Date($(id).value + "Z").getTime() / 1000);
   const selected = () => schemes.find(item => item.ref.version === (state.configurationRef || defaultState?.ref)?.version);
   const key = () => "movielens-governance-" + state.session;
+  // Same name twice: the older ones are told apart by their place in the list, newest first.
+  const title = item => {
+    const same = schemes.filter(value => value.name === item.name), place = same.length - same.findIndex(value => value.ref.version === item.ref.version);
+    return item.name + (same.length > 1 ? "（第 " + place + " 版）" : "");
+  };
 
   function renderSelection() {
     const select = $("governance-select"), current = selected();
-    const defaultName = schemes.find(item => item.ref.version === defaultState?.ref.version)?.name || "正在读取";
-    select.replaceChildren(new Option("默认 · " + defaultName, ""), ...schemes.map(item => new Option(item.name + " · " + item.ref.version.slice(7, 15), item.ref.version)));
-    if (state.configurationRef && !current) select.append(new Option("所选方案不可用，请重新选择", state.configurationRef.version));
+    const standard = schemes.find(item => item.ref.version === defaultState?.ref.version);
+    select.replaceChildren(new Option(standard ? title(standard) + (standard.name.includes("默认") ? "" : "（默认）") : "正在读取", ""), ...schemes.filter(item => item !== standard || item === current).map(item => new Option(title(item), item.ref.version)));
+    if (state.configurationRef && !current) select.append(new Option("方案用不了，请重新选", state.configurationRef.version));
     select.value = state.configurationRef?.version || "";
     select.disabled = !defaultState;
     $("governance-selection-note").textContent = current
-      ? "仅用于新清洗任务；查看历史结果沿用该任务配置。可在对话中描述修改或要求设为默认。"
-      : state.configurationRef ? "未找到所选方案；发送清洗请求前请重新选择，不会自动改用默认方案。" : "正在读取默认方案…";
+      ? "只影响之后的清洗，已有结果不变。"
+      : state.configurationRef ? "找不到所选方案，清洗前请重新选择。" : "";
   }
   function selectScheme(ref) {
     state.configurationRef = ref || null;
@@ -44,10 +49,10 @@
   }
   function renderSaved() {
     const saved = $("governance-saved"), previous = saved.value;
-    saved.replaceChildren(...schemes.map(item => new Option(item.name + (item.ref.version === defaultState.ref.version ? " · 默认" : "") + " · " + item.ref.version.slice(7, 15), item.ref.version)));
+    saved.replaceChildren(...schemes.map(item => new Option(title(item) + (item.ref.version === defaultState.ref.version && !item.name.includes("默认") ? "（默认）" : ""), item.ref.version)));
     if (schemes.some(item => item.ref.version === previous)) saved.value = previous;
-    const name = schemes.find(item => item.ref.version === defaultState.ref.version)?.name || "已登记方案";
-    $("governance-default-caption").textContent = "当前默认：" + name + "。方案按内容版本保存；相同内容会复用已有方案。";
+    const standard = schemes.find(item => item.ref.version === defaultState.ref.version);
+    $("governance-default-caption").textContent = standard ? "现在默认用“" + title(standard) + "”。" : "";
   }
   function locks() {
     $("governance-reference").disabled = $("governance-reference-linked").checked;
@@ -93,7 +98,7 @@
     if (busy || !source || !form.reportValidity()) return;
     const c = draft(), r = c.rules, s = c.split, m = c.metrics;
     if (!(r.timestamp_min <= s.train_end && s.train_end < s.validation_end && s.validation_end < r.timestamp_max)) {
-      feedback("未保存：请满足允许下界 ≤ T1 < T2 < 允许上界。", "error"); return;
+      feedback("未保存：请满足 最早评分 ≤ 训练截止 < 验证截止 < 最晚评分。", "error"); return;
     }
     if (!Number.isInteger(m.window_seconds) || m.window_seconds <= 0 || m.window_seconds > m.reference_time) {
       feedback("未保存：时效窗口须至少 1 秒，窗口起点不能早于 1970 年。", "error"); return;
@@ -114,7 +119,7 @@
       await refresh();
       if (current !== generation) return;
       fill(item);
-      feedback(makeDefault ? "已设为默认，之后未指定方案的新请求将使用此配置。" : "已保存并选用。发送清洗请求时使用此方案；尚未提交计算。", "success");
+      feedback(makeDefault ? "已设为默认，之后的清洗都用它。" : "已保存并选用，下次清洗时生效。", "success");
     } catch (error) {
       if (current !== generation) return;
       if (item) {
@@ -140,5 +145,5 @@
       if (change && session === state.session && selection === state.configurationSelection) selectScheme(change.default_changed ? null : change.ref);
     },
   };
-  refresh().catch(error => { $("governance-selection-note").textContent = "方案读取失败，可打开治理配置重试：" + error.message; });
+  refresh().catch(error => { $("governance-selection-note").textContent = "方案读取失败，打开清洗方案可以重试：" + error.message; });
 })();
