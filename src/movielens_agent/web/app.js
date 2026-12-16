@@ -570,10 +570,10 @@ for (const poster of document.querySelectorAll(".poster")) poster.addEventListen
 });
 async function loadRecent() {
   const items = [];
-  // Conversations that never got a question are not worth listing.
+  // Conversations with neither a question nor a result are not worth listing.
   for (let offset = 0; offset < 100 && items.length < 7; offset += 25) {
     const page = await api("/sessions?offset=" + offset + "&limit=25");
-    items.push(...page.items.filter(item => item.message_count)); if (!page.has_more) break;
+    items.push(...page.items.filter(item => item.message_count || item.task_count)); if (!page.has_more) break;
   }
   $("recent-sessions").replaceChildren(...items.slice(0, 7).map(item => {
     const button = node("button", words.plain(item.preview || item.title).trim().split("\n")[0] || "没有标题的对话"); button.type = "button";
@@ -597,7 +597,8 @@ function updateModelState(status) {
   }
   // Opening the site starts clean; an unused conversation from last time is reused rather than left behind.
   if (last) {
-    const unused = await api("/sessions/" + encodeURIComponent(last) + "/messages?offset=0").then(page => !page.items.length, () => false);
+    const path = "/sessions/" + encodeURIComponent(last);
+    const unused = await Promise.all([api(path + "/messages?offset=0"), api(path + "/tasks")]).then(pages => pages.every(page => !page.items.length), () => false);
     if (unused) { await openSession(last); return; }
   }
   await newSession();
