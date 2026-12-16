@@ -13,6 +13,12 @@ def check(path):
                 "movielens_agent/analysis/engine.py", "movielens_agent/tools/analysis.py",
                 "movielens_agent/analysis/uploads.py", "movielens_agent/web/analysis-workbench.js",
                 "movielens_agent/web/analysis-presentation.js", "movielens_agent/api/analysis_export.py"}
+    required.update({'movielens_agent/api/harness.py', 'movielens_agent/harness/__main__.py',
+                     'movielens_agent/web/harness.html', 'movielens_agent/web/harness.css',
+                     'movielens_agent/web/harness.js', 'movielens_agent/web/harness-cloud.js',
+                     'movielens_agent/web/harness-archive.json', 'movielens_agent/web/theme.css',
+                     'movielens_agent/web/words.js', 'movielens_agent/web/posters.svg',
+                     'movielens_agent/web/display.woff2', 'movielens_agent/web/display-LICENSE.txt'})
     missing = required - names
     forbidden = [name for name in names if Path(name).name.startswith(".env")
                  or name.endswith((".sqlite3", ".models.json"))

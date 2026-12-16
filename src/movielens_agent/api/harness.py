@@ -1,0 +1,215 @@
+"""Side-by-side comparison of standard calls and PTC.
+
+On the normal site a run uses the model service already saved under 模型设置 and the profiles in
+``harness/`` beside the catalog. A standalone demo may instead supply both through HARNESS_* variables,
+and then asks for its own operator code. Reading the archive never opens a task or talks to a model.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+from tempfile import mkdtemp
+from threading import Lock
+import time
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import Field, SecretStr
+
+from ..contracts import Contract
+
+
+SERVICE = 'www.aidjapi.top'  # The formal experiment and every live run use this provider.
+
+
+class RunRequest(Contract):
+    case: Literal['2.1', '2.2', '3.1', '3.2']
+    mode: Literal['standard', 'ptc', 'both']
+    code: SecretStr = SecretStr('')
+    ticket: str = Field(pattern=r'^[a-f0-9]{64}$')
+    confirmed: Literal[True]
+
+
+def events(folder):
+    trace = folder / 'trace.jsonl'
+    if not trace.is_file():
+        return []
+    # A running worker may still be writing the final line.
+    return [json.loads(line) for line in trace.read_bytes().split(b'\n')[:-1] if line]
+
+
+def live_state(folder):
+    """Read only finished trace lines; do not predict usage, timing or tool outputs."""
+    trace = events(folder)
+    replies = [e for e in trace if e['event'] == 'response']
+    evaluations = [e for e in trace if e['event'] == 'evaluate']
+    returns = [e for e in trace if e['event'] == 'return']
+    requests = sum(e['event'] == 'request' for e in trace)
+    actions = [a['function'] for e in replies for a in e['actions']]
+    if (folder / 'result.json').is_file():
+        phase = '已完成'
+    elif not trace:
+        phase = '等待执行'
+    elif requests > len(replies):
+        phase = f'等待第 {requests} 轮模型响应'
+    elif trace[-1]['event'] == 'rejected':
+        phase = '工具参数未通过校验'
+    elif replies and not replies[-1]['actions']:
+        phase = '核对模型回答'
+    else:
+        phase = '执行工具并回传结果'
+    return {
+        'phase': phase, 'request': requests, 'evaluate': len(evaluations),
+        'genres': [e['genre'] for e in evaluations],
+        'actions': [{'name': a['name'], 'arguments': a['arguments']} for a in actions],
+        'bytes': sum(e['bytes'] for e in returns),
+        'tokens': sum(e['usage']['total_tokens'] for e in replies) if replies else None,
+        'rejected': sum(e['event'] == 'rejected' for e in trace),
+    }
+
+
+def snapshot(root, case, modes):
+    """Publish only whitelisted records from a finished worker; never serve the run tree."""
+    from ..harness.experiment import CASES, SYSTEM, check_answer, checked_usage, definition, prompt, read
+
+    data = {'reports': {}}
+    for mode in modes:
+        folder = root / f'{case}-{mode}'
+        result = read(folder / 'result.json')
+        request = read(folder / 'request.json')
+        trace = events(folder)
+        answer = (folder / 'answer.txt').read_text(encoding='utf-8')
+        totals = checked_usage(result['usage'])
+        responses = [checked_usage(e['usage']) for e in trace if e['event'] == 'response']
+        genres = CASES[case][1]
+        expected = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': prompt(case)}]
+        if (request['prompt'] != expected or request['tool'] != definition(mode, genres)
+                or [e['genre'] for e in trace if e['event'] == 'evaluate'] != list(genres)
+                or result['business_calls'] != len(genres)
+                or result['interface_calls'] != sum(len(e['actions']) for e in trace if e['event'] == 'response')
+                or result['returned_bytes'] != sum(e['bytes'] for e in trace if e['event'] == 'return')):
+            raise ValueError('Inconsistent invocation trace')
+        if (result['case'] != case or result['mode'] != mode or len(responses) != result['requests']
+                or any(sum(u[k] for u in responses) != v for k, v in totals.items())
+                or check_answer(answer, result['rows']) != result['answer_errors']):
+            raise ValueError('Inconsistent experiment record')
+        for genre, row in zip(CASES[case][1], result['rows'], strict=True):
+            raw = (folder / genre / 'report.json').read_bytes()
+            report = json.loads(raw)
+            if (sha256(raw).hexdigest() != result['reports'][genre] or row != report['summary']
+                    or data['reports'].setdefault(genre, report) != report):
+                raise ValueError('Report mismatch')
+        data[mode] = dict(result=result, request=request, trace=trace, answer=answer)
+    if len(modes) == 2 and data['standard']['request']['config'] != data['ptc']['request']['config']:
+        raise ValueError('Inconsistent experiment settings')
+    return data
+
+
+def execute(root, case, mode, modes, key):
+    command = [sys.executable, '-m', 'movielens_agent.harness', 'run', '--root', str(root),
+               '--case', case, '--model', 'gpt-5.6-sol']
+    if mode != 'both':
+        command.extend(['--mode', mode])
+    subprocess.run(command, check=True, timeout=900, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   env={k: v for k, v in os.environ.items() if k in (
+                       'PATH', 'PYTHONPATH', 'HOME', 'LANG', 'SSL_CERT_FILE')}
+                   | {'HARNESS_API_KEY': key, 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+    return snapshot(root, case, modes)
+
+
+def saved_key(settings):
+    """The key already saved for the experiment's provider, whichever slot it is in."""
+    for name in ('primary', 'backup'):
+        item = settings.for_provider(name)
+        address = urlsplit(item.model_url)
+        if address.scheme == 'https' and address.hostname == SERVICE:
+            return item.model_api_key.get_secret_value().strip()
+    return ''
+
+
+def install_harness(app, web, preferences=None):
+    base = os.environ.get('HARNESS_DEMO_ROOT', '')
+    code = os.environ.get('HARNESS_RUN_CODE', '').strip()
+    standalone = bool(base)
+    root = Path(base).resolve() if base else preferences.path.parent / 'harness' if preferences else None
+    demo_key = os.environ.get('HARNESS_API_KEY', '').strip()
+    report = root / '35.pdf' if root else None
+    jobs, lock = {}, Lock()
+    executor = ThreadPoolExecutor(max_workers=1)
+
+    def api_key():
+        return demo_key if standalone else saved_key(preferences.snapshot()) if preferences else ''
+
+    def missing():
+        """What still has to be set up before a run can start."""
+        if not root or not all((root / 'input' / name).is_file() for name in ('split.json', 'profiles.npz')):
+            return 'data'
+        key = api_key()
+        if not key or standalone and (len(code) < 12 or code == key):
+            return 'key'
+        return None
+
+    @app.get('/harness')
+    def harness_index():
+        return FileResponse(web / 'harness.html')
+
+    @app.get('/api/v1/harness')
+    def capabilities():
+        reason = missing()
+        return {'live': reason is None, 'missing': reason, 'code': standalone, 'pdf': bool(report and report.is_file())}
+
+    @app.get('/api/v1/harness/report.pdf')
+    def download():
+        if not report or not report.is_file():
+            raise HTTPException(404, '尚未配置报告。')
+        return FileResponse(report, filename='35.pdf')
+
+    @app.post('/api/v1/harness/runs', status_code=202)
+    def submit(body: RunRequest):
+        if missing():
+            raise HTTPException(403, '这里还不能现场跑，请先配好数据和模型服务。')
+        if standalone and not secrets.compare_digest(code.encode(), body.code.get_secret_value().encode()):
+            raise HTTPException(403, '演示授权码不正确。')
+        with lock:
+            if body.ticket in jobs:
+                _, case, mode, *_ = jobs[body.ticket]
+                if (case, mode) != (body.case, body.mode):
+                    raise HTTPException(409, '这次提交已经用于另一道题，请刷新页面再试。')
+                return {'accepted': True}
+            if any(not job[-1].done() for job in jobs.values()):
+                raise HTTPException(409, '已经有一次在跑了，等它结束再开始。')
+            # Every run costs money, so a page left open cannot start them without end.
+            limit, since = (4, 0) if standalone else (20, time.time() - 86400)
+            if sum(started > since for started, *_ in jobs.values()) >= limit:
+                raise HTTPException(429, f'已经跑了 {limit} 次，先到这里。' if standalone else f'24 小时内已经跑了 {limit} 次，晚点再来。')
+            run = Path(mkdtemp(prefix='demo-', dir=root))
+            (run / 'input').mkdir()
+            for name in ('split.json', 'profiles.npz'):
+                shutil.copyfile(root / 'input' / name, run / 'input' / name)
+            modes = ('standard', 'ptc') if body.mode == 'both' else (body.mode,)
+            future = executor.submit(execute, run, body.case, body.mode, modes, api_key())
+            jobs[body.ticket] = (time.time(), body.case, body.mode, modes, run, future)
+            return {'accepted': True}
+
+    @app.get('/api/v1/harness/runs/current')
+    def progress(x_harness_ticket: str = Header(default='')):
+        # A random per-run bearer capability is never placed in URLs, access logs or the catalog.
+        with lock:
+            job = jobs.get(x_harness_ticket)
+        if not job:
+            raise HTTPException(404, '找不到这次运行，可能是服务重启过。')
+        _, case, mode, modes, run, future = job
+        state = {'case': case, 'mode': mode}
+        if future.done() and future.exception() is None:
+            return state | {'status': 'completed', 'data': future.result()}
+        failed = future.done() and future.exception() is not None
+        counts = {arm: live_state(run / f'{case}-{arm}') for arm in modes}
+        return state | {'status': 'failed' if failed else 'running', 'counts': counts}

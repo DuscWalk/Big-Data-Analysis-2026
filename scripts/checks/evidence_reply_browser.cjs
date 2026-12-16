@@ -54,12 +54,15 @@ const path = require("node:path");
     // Repeated questions can produce identical text. Wait for the new message
     // identity so an older answer cannot satisfy the check during a UI reload.
     const replySelector = '[data-message-id="' + result.response.message_id + '"]';
-    const ready = async () => page.waitForFunction(({ text, selector }) => document.querySelector(selector + ' .body')?.textContent === text, { text: result.response.content, selector: replySelector });
+    // The page words the reply for readers; the untouched record is checked through its download below.
+    const ready = async () => page.waitForFunction(selector => document.querySelector(selector + ' .body')?.textContent.trim().length > 20, replySelector);
     await ready();
     const last = page.locator(replySelector);
-    assert.ok((await last.textContent()).includes("报告事实 · 要点选择模型"));
     await last.locator("button.trace").click();
-    const trace = JSON.parse(await last.locator("pre").textContent());
+    const pendingRecord = page.waitForEvent("download");
+    await last.getByRole("button", { name: "下载原始记录" }).click();
+    const trace = JSON.parse(await fs.readFile(await (await pendingRecord).path(), "utf8"));
+    assert.ok(!/\b[0-9a-f]{32}\b|sha256/.test(await last.innerText()));
     assert.deepEqual(trace.validation, result.response.validation);
     assert.ok(trace.tools.some(item => item.call_id === trace.validation.summary_call_id));
     const v2 = ["quality-facts-v2", "quality-facts-v3"].includes(trace.validation.policy);
@@ -78,7 +81,6 @@ const path = require("node:path");
     await page.screenshot({ path: path.join(out, "desktop.png"), fullPage: true });
     await page.reload();
     await ready();
-    assert.ok((await page.locator(replySelector).textContent()).includes("报告事实 · 要点选择模型"));
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: path.join(out, "mobile.png"), fullPage: true });

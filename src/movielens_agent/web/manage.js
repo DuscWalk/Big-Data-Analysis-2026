@@ -20,9 +20,9 @@
       $(provider + "-model").value = item.model;
       $(provider + "-key").value = "";
       $(provider + "-key").disabled = false;
-      $(provider + "-key").placeholder = item.key_configured ? "已保存，留空沿用" : "尚未配置";
+      $(provider + "-key").placeholder = item.key_configured ? "已保存，留空就继续用" : "尚未配置";
       $(provider + "-clear-key").checked = false;
-      $(provider + "-state").textContent = item.configured ? "已配置 · 可检测" : "配置待补全";
+      $(provider + "-state").textContent = item.configured ? "已配置" : "还没配置";
       $(provider + "-model-options").classList.add("hidden");
       $(provider + "-model-list").replaceChildren(new Option("请选择", ""));
       feedback(provider + "-feedback");
@@ -39,12 +39,11 @@
       const value = await api("/model-settings");
       if (generation !== modelGeneration) return;
       populate(value);
-      feedback("model-feedback", value.saved ? "当前使用已保存的本地设置。" : "当前使用启动配置，可在这里修改并保存。");
+      feedback("model-feedback", value.saved ? "" : "现在用的是启动时的设置，可以在这里修改。");
       $("model-fields").disabled = false;
     } catch (error) { if (generation === modelGeneration) feedback("model-feedback", error.message + " 请关闭后重试。", "error"); }
   }
   $("open-model-settings").addEventListener("click", openModels);
-  $("open-model-settings-inline").addEventListener("click", openModels);
   function draft() {
     const value = { revision: configuration.revision, provider: $("model-provider").value,
       timeout_seconds: Number($("model-timeout").value), max_tokens: Number($("model-max-tokens").value) };
@@ -67,20 +66,20 @@
         model_provider: result.provider, backup_model_name: result.backup.configured ? result.backup.model : null });
       if (generation !== modelGeneration) return;
       populate(result);
-      feedback("model-feedback", "已保存，新请求将使用这份设置。", "success");
+      feedback("model-feedback", "已保存，下一个问题起生效。", "success");
     } catch (error) { if (generation === modelGeneration) feedback("model-feedback", "未保存：" + error.message, "error"); }
     finally { if (generation === modelGeneration) { modelBusy = false; $("model-fields").disabled = false; } }
   });
   const checkErrors = {
     MODEL_NOT_CONFIGURED: "请补全服务地址、模型名称与密钥。", MODEL_TIMEOUT: "请求超时，请检查服务状态或调整超时。",
-    MODEL_CONNECTION_ERROR: "无法连接服务，请检查地址与网络。", INVALID_PROBE_CALL: "服务已响应，但没有返回检测要求的工具调用。",
-    MODEL_INVALID_RESPONSE: "响应不符合模型调用协议。", MODEL_TRUNCATED: "响应被截断，可调整输出上限后再试。",
+    MODEL_CONNECTION_ERROR: "无法连接服务，请检查地址与网络。", INVALID_PROBE_CALL: "服务有回应，但没有按要求调用工具。",
+    MODEL_INVALID_RESPONSE: "服务的回应格式不对。", MODEL_TRUNCATED: "回答被截断了，把输出上限调大再试。",
   };
   async function checkModel(provider, kind) {
     if (modelBusy || !configuration || !$("model-form").reportValidity()) return;
     const generation = modelGeneration, body = { provider, configuration: draft() };
     modelBusy = true; $("model-fields").disabled = true;
-    feedback(provider + "-feedback", kind === "models" ? "正在获取模型列表…" : "正在检测连接与工具调用，请稍候…");
+    feedback(provider + "-feedback", kind === "models" ? "正在获取模型列表…" : "正在检测，请稍候…");
     try {
       const result = await api("/model-settings/" + kind, { method: "POST", body: JSON.stringify(body) });
       if (generation !== modelGeneration) return;
@@ -97,7 +96,7 @@
       } else {
         const timing = "用时 " + (result.duration_ms / 1000).toFixed(1) + " 秒 · " + new Date(result.checked_at).toLocaleTimeString("zh-CN");
         const passed = result.status === "completed" && result.native_tool_call;
-        feedback(provider + "-feedback", (passed ? "连接正常，原生工具调用通过。" : "检测未通过：" + (checkErrors[result.error] || result.message || result.error || "请检查模型名称和服务支持情况。")) + "\n" + timing, passed ? "success" : "error");
+        feedback(provider + "-feedback", (passed ? "连接正常，可以调用工具。" : "检测未通过：" + (checkErrors[result.error] || words.plain(result.message) || "请检查模型名称，以及服务是否支持工具调用。")) + "\n" + timing, passed ? "success" : "error");
       }
     } catch (error) { if (generation === modelGeneration) feedback(provider + "-feedback", error.message, "error"); }
     finally { if (generation === modelGeneration) { modelBusy = false; $("model-fields").disabled = false; } }
@@ -124,32 +123,34 @@
       historyGeneration++; historyOffset = 0; historyQuery = $("history-query").value.trim();
       $("history-list").replaceChildren(); $("history-more").classList.add("hidden");
     }
-    const generation = historyGeneration, offset = historyOffset;
-    $("history-more").disabled = true; feedback("history-feedback", "正在读取会话…");
+    const generation = historyGeneration;
+    $("history-more").disabled = true; feedback("history-feedback", "正在读取…");
     try {
-      const result = await api("/sessions?q=" + encodeURIComponent(historyQuery) + "&offset=" + offset + "&limit=20");
-      if (generation !== historyGeneration) return;
-      for (const item of result.items) {
+      // Conversations nobody typed in are skipped, however many there are in a row.
+      let result, entries = [];
+      do {
+        result = await api("/sessions?q=" + encodeURIComponent(historyQuery) + "&offset=" + historyOffset + "&limit=20");
+        if (generation !== historyGeneration) return;
+        historyOffset += result.items.length; entries.push(...result.items.filter(entry => entry.message_count));
+      } while (result.has_more && result.items.length && entries.length < 10);
+      for (const item of entries) {
         const button = node("button", undefined, "history-item"); button.type = "button"; button.dataset.sessionId = item.session_id;
         button.setAttribute("aria-current", String(item.session_id === state.session));
-        const title = node("span", undefined, "history-title"); title.append(node("span", item.title));
-        if (item.session_id === state.session) title.append(node("strong", "当前会话"));
-        button.append(title, node("span", item.preview || "尚无提问", "history-preview"),
-          node("span", new Date(item.updated_at).toLocaleString("zh-CN") + " · " + item.message_count + " 条消息 · " + item.task_count + " 个任务" + (item.processing ? " · 正在回答" : "") + " · " + item.session_id.slice(0, 12), "history-meta"));
+        button.append(node("strong", words.plain(item.preview || item.title).trim()),
+          node("span", clock(item.updated_at) + (item.task_count ? " · 有 " + item.task_count + " 份结果" : "") + (item.processing ? " · 正在回答" : "") + (item.session_id === state.session ? " · 正在看" : "")));
         button.addEventListener("click", async () => {
           const opening = ++historyGeneration;
           $("history-list").querySelectorAll("button").forEach(entry => { entry.disabled = true; });
-          feedback("history-feedback", "正在打开会话…");
+          feedback("history-feedback", "正在打开…");
           try { await openSession(item.session_id); if (opening === historyGeneration) historyDialog.close(); }
           catch (error) { if (opening === historyGeneration) feedback("history-feedback", error.message, "error"); }
           finally { if (opening === historyGeneration) $("history-list").querySelectorAll("button").forEach(entry => { entry.disabled = false; }); }
         });
         $("history-list").append(button);
       }
-      historyOffset += result.items.length;
       $("history-more").classList.toggle("hidden", !result.has_more);
-      feedback("history-feedback", historyOffset ? "已显示 " + historyOffset + " 个会话。" : historyQuery ? "没有找到匹配的会话。" : "还没有历史会话。");
-    } catch (error) { if (generation === historyGeneration) feedback("history-feedback", error.message + " 可点击查找重试。", "error"); }
+      feedback("history-feedback", $("history-list").children.length ? "" : historyQuery ? "没有找到。" : "还没有对话。");
+    } catch (error) { if (generation === historyGeneration) feedback("history-feedback", error.message + " 点“查找”再试一次。", "error"); }
     finally { if (generation === historyGeneration) $("history-more").disabled = false; }
   }
   $("open-history").addEventListener("click", () => { $("history-query").value = ""; historyDialog.showModal(); loadHistory(true); });

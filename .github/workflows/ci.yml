@@ -49,6 +49,11 @@ jobs:
           node --check src/movielens_agent/web/governance.js
           node --check src/movielens_agent/web/analysis-workbench.js
           node --check src/movielens_agent/web/analysis-presentation.js
+          node --check src/movielens_agent/web/words.js
+          node --check src/movielens_agent/web/harness.js
+          node --check src/movielens_agent/web/harness-cloud.js
+          bash -n scripts/harness/serve-cloud.sh
+          bash -n scripts/harness/stage-cloud.sh
           git show --format= --check HEAD
       - name: Run small fixture tests without Hadoop or model credentials
         run: |

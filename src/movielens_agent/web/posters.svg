@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<symbol id="clean" viewBox="0 0 240 240"><rect width="240" height="240" fill="#d6391f"/>
+<g fill="#fff">
+<circle cx="36" cy="36" r="15"/><circle cx="78" cy="36" r="15"/><circle cx="120" cy="36" r="15"/><circle cx="162" cy="36" r="15"/><circle cx="204" cy="36" r="15"/>
+<circle cx="36" cy="78" r="15"/><circle cx="78" cy="78" r="15"/><circle cx="162" cy="78" r="15"/><circle cx="204" cy="78" r="15"/>
+<circle cx="36" cy="120" r="15"/><circle cx="78" cy="120" r="15"/><circle cx="120" cy="120" r="15"/><circle cx="162" cy="120" r="15"/>
+<circle cx="36" cy="162" r="15"/><circle cx="120" cy="162" r="15"/><circle cx="162" cy="162" r="15"/><circle cx="204" cy="162" r="15"/>
+<circle cx="36" cy="204" r="15"/><circle cx="78" cy="204" r="15"/></g>
+<g fill="#1a1820"><circle cx="136" cy="216" r="15"/><circle cx="178" cy="222" r="15"/><circle cx="214" cy="205" r="15"/></g>
+<g fill="none" stroke="#1a1820" stroke-width="3" stroke-dasharray="5 6"><circle cx="120" cy="78" r="13.5"/><circle cx="204" cy="120" r="13.5"/><circle cx="78" cy="162" r="13.5"/></g></symbol>
+<symbol id="predict" viewBox="0 0 240 240"><rect width="240" height="240" fill="#2a4bd7"/><path d="M0 240V196L240 34V240Z" fill="#ffc02e"/>
+<g fill="#fff"><circle cx="40" cy="44" r="17"/><circle cx="98" cy="30" r="11"/><circle cx="88" cy="92" r="14"/><circle cx="150" cy="54" r="17"/><circle cx="34" cy="122" r="10"/><circle cx="196" cy="24" r="10"/></g>
+<g fill="#1a1820"><circle cx="208" cy="106" r="14"/><circle cx="154" cy="146" r="10"/><circle cx="196" cy="178" r="18"/><circle cx="110" cy="196" r="15"/><circle cx="148" cy="212" r="9"/><circle cx="54" cy="214" r="10"/></g></symbol>
+<symbol id="cluster" viewBox="0 0 240 240"><rect width="240" height="240" fill="#ffc02e"/><circle cx="84" cy="86" r="62" fill="#d6391f"/><circle cx="168" cy="122" r="48" fill="#2a4bd7"/><circle cx="92" cy="184" r="38" fill="#1a1820"/>
+<g fill="#fff"><circle cx="62" cy="64" r="8"/><circle cx="92" cy="58" r="8"/><circle cx="72" cy="94" r="8"/><circle cx="104" cy="88" r="8"/><circle cx="86" cy="122" r="8"/><circle cx="160" cy="104" r="8"/><circle cx="188" cy="118" r="8"/><circle cx="164" cy="140" r="8"/><circle cx="80" cy="178" r="8"/><circle cx="106" cy="190" r="8"/></g><circle cx="206" cy="48" r="8" fill="#1a1820"/><circle cx="190" cy="206" r="8" fill="#1a1820"/></symbol>
+<symbol id="reduce" viewBox="0 0 240 240"><rect width="240" height="240" fill="#0b6b57"/><path d="M24 30L120 200L216 30Z" fill="#ffc02e"/><path d="M72 30L120 200L120 30Z" fill="#fff" fill-opacity=".55"/><path d="M168 30L120 200L120 30Z" fill="#fff" fill-opacity=".2"/><ellipse cx="120" cy="30" rx="96" ry="17" fill="#fff"/><rect x="24" y="200" width="192" height="8" fill="#fff"/><circle cx="120" cy="200" r="15" fill="#d6391f"/></symbol>
+<symbol id="compare" viewBox="0 0 240 240"><rect width="240" height="240" fill="#1a1820"/><path d="M0 40H214a20 20 0 0 1 0 40H0Z" fill="#d6391f"/><path d="M0 100H214a20 20 0 0 1 0 40H0Z" fill="#d6391f" fill-opacity=".55"/><path d="M0 160H62a20 20 0 0 1 0 40H0Z" fill="#ffc02e"/><circle cx="214" cy="60" r="9" fill="#1a1820"/><circle cx="214" cy="120" r="9" fill="#1a1820"/><circle cx="62" cy="180" r="9" fill="#1a1820"/></symbol>
+</svg>
