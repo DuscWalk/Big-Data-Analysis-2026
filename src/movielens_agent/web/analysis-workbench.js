@@ -707,7 +707,7 @@
     resultKind(shown[0] || kindOf(task), shown.length > 1 ? "分析结果" : undefined);
     taskStatus(
       output?.failures.length ? "failed" : "succeeded",
-      output?.failures.length ? (records.length ? "只得到一部分结果" : "这次没查到结果") : selected.map((algorithm) => names[algorithm]).join("、"),
+      output?.failures.length ? (records.length ? "只得到一部分结果" : "这次没查到结果") : selected.length > 3 ? selected.length + " 种方法" : selected.map((algorithm) => names[algorithm]).join("、"),
     );
     const plots = new Map();
     box.replaceChildren(

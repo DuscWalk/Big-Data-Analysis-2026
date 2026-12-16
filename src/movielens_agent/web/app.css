@@ -103,6 +103,7 @@ button.result-pill:hover:not(:disabled) { background: var(--accent); filter: bri
 .screen { container: screen / inline-size; position: relative; display: flex; flex-direction: column; min-width: 0; height: 100dvh; padding: 16px 16px 0 0; }
 .screen-head { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding-right: 14px; overflow: hidden; flex-shrink: 0; border-radius: 18px; background: var(--accent); color: var(--on-accent); }
 .screen-head > svg { width: 104px; height: 104px; }
+.screen-head > div:nth-of-type(1) { padding: 12px 0; }
 .screen-head h2 { font-size: 36px; }
 .task-status { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
 .screen-tools { display: flex; align-items: center; gap: 4px; align-self: start; padding-top: 12px; }

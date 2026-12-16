@@ -126,12 +126,12 @@
     const generation = historyGeneration;
     $("history-more").disabled = true; feedback("history-feedback", "正在读取…");
     try {
-      // Conversations nobody typed in are skipped, however many there are in a row.
+      // Conversations with neither a question nor a result are skipped, however many there are in a row.
       let result, entries = [];
       do {
         result = await api("/sessions?q=" + encodeURIComponent(historyQuery) + "&offset=" + historyOffset + "&limit=20");
         if (generation !== historyGeneration) return;
-        historyOffset += result.items.length; entries.push(...result.items.filter(entry => entry.message_count));
+        historyOffset += result.items.length; entries.push(...result.items.filter(entry => entry.message_count || entry.task_count));
       } while (result.has_more && result.items.length && entries.length < 10);
       for (const item of entries) {
         const button = node("button", undefined, "history-item"); button.type = "button"; button.dataset.sessionId = item.session_id;
