@@ -140,7 +140,7 @@ def create_app(settings=None, model=None):
 
     @app.exception_handler(KeyError)
     async def unavailable(request, error):
-        return JSONResponse({"detail": "会话、任务、产物或治理方案不存在，或在当前会话不可见。"}, status_code=404)
+        return JSONResponse({"detail": "内容不存在，或不属于当前对话。"}, status_code=404)
 
     @app.exception_handler(ConversationBusy)
     @app.exception_handler(ConversationConflict)
@@ -150,7 +150,7 @@ def create_app(settings=None, model=None):
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
         # Validation must never echo API keys or other submitted field values.
-        return JSONResponse({"detail": "请求参数无效，请检查字段格式和数值范围。"}, status_code=422)
+        return JSONResponse({"detail": "填写内容无效，请检查格式和数值范围。"}, status_code=422)
 
     @app.exception_handler(SettingsConflict)
     @app.exception_handler(ConfigurationConflict)
@@ -196,7 +196,7 @@ def create_app(settings=None, model=None):
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         except OSError:
-            raise HTTPException(503, "模型设置未保存，请检查本地目录权限与磁盘空间。") from None
+            raise HTTPException(503, "服务器无法写入设置，请检查目录权限和磁盘空间。") from None
 
     def check_settings(body):
         try:
@@ -218,7 +218,7 @@ def create_app(settings=None, model=None):
         try:
             result = tool_probe(candidate)
         except Exception:
-            result = {"status": "failed", "error": "PROBE_FAILED", "message": "模型检测未完成，请检查配置后重试。"}
+            result = {"status": "failed", "error": "PROBE_FAILED", "message": "测试未完成，请检查设置后重试。"}
         return candidate.redact(result | {"checked_at": now(), "duration_ms": int((time.monotonic() - started) * 1000),
                                           "checked_provider": body.provider})
 
@@ -281,7 +281,7 @@ def create_app(settings=None, model=None):
             if call["tool_name"].startswith(("classification.", "clustering.", "reduction.")) and result.get("status") == "completed":
                 records.append({"operation": call["tool_name"], "arguments": call["arguments"], "value": result["data"]["value"]})
         if not records:
-            raise HTTPException(409, "该消息没有已完成的分析查询结果。")
+            raise HTTPException(409, "这条回答没有可下载的查询结果。")
         return JSONResponse({"analysis_results": records}, headers={"Content-Disposition": 'attachment; filename="analysis-results.json"'})
 
     @app.get("/api/v1/sessions/{session_id}/tasks")
@@ -325,7 +325,7 @@ def create_app(settings=None, model=None):
         value = tasks.get(task_id, session_id)
         reports = [item for item in value["artifacts"] if item["kind"] == "quality_report"]
         if value["status"] != "succeeded" or len(reports) != 1:
-            raise HTTPException(409, "任务尚无已发布的完整质量结果。")
+            raise HTTPException(409, "清洗尚未完成，没有质量结果。")
         return artifact_result(session_id, ArtifactRef.model_validate(reports[0]["ref"]), "summary")
 
     @app.post("/api/v1/sessions/{session_id}/tasks/{task_id}/explanation")
@@ -333,7 +333,7 @@ def create_app(settings=None, model=None):
         conversations.session(session_id)
         value = tasks.get(task_id, session_id)
         if value["status"] != "succeeded":
-            raise HTTPException(409, "任务完成后才能生成结果解释。")
+            raise HTTPException(409, "清洗完成后才能解释结果。")
         result = agent.respond(session_id, "explain:" + task_id,
             "请读取这次任务的实际质量摘要，解释五维前后变化、数据处置损失、时间边界与仍无法核验的问题。",
             task_id, require_quality=True)
@@ -346,11 +346,11 @@ def create_app(settings=None, model=None):
         value = tasks.artifact(ArtifactRef(artifact_id=artifact_id, version=version), session_id)
         matching = [file for file in value["files"] if file_name is None or file["name"] == file_name]
         if len(matching) != 1:
-            raise HTTPException(422, "请选择产物中登记的具体文件。")
+            raise HTTPException(422, "请选择要下载的文件。")
         file = matching[0]
         path = Path(file["path"])
         if not path.is_file() or file_digest(path) != file["sha256"]:
-            raise HTTPException(409, "产物文件缺失或内容已改变。")
+            raise HTTPException(409, "文件缺失或已被改动。")
         media = {".svg": "image/svg+xml", ".json": "application/json", ".jsonl": "application/x-ndjson",
                  ".md": "text/markdown", ".csv": "text/csv", ".zip": "application/zip"}.get(path.suffix.lower(), "application/octet-stream")
         response = FileResponse(path, filename=file["name"], media_type=media,
@@ -376,7 +376,7 @@ def create_app(settings=None, model=None):
     @app.get("/api/v1/analysis/failure-demos")
     def failure_demos():
         items = [{"demo_id": "missing-ratings", "label": "失败示例：缺少评分数据",
-                  "description": "缺少 ratings.jsonl · 用于演示前置数据检查",
+                  "description": "用于演示数据检查",
                   "file_name": "missing-ratings.zip"}] if failure_demo_path().is_file() else []
         return {"items": items}
 

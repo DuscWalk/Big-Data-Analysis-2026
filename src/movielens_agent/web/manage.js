@@ -20,9 +20,9 @@
       $(provider + "-model").value = item.model;
       $(provider + "-key").value = "";
       $(provider + "-key").disabled = false;
-      $(provider + "-key").placeholder = item.key_configured ? "已保存，留空就继续用" : "尚未配置";
+      $(provider + "-key").placeholder = item.key_configured ? "已保存，留空则不变" : "未配置";
       $(provider + "-clear-key").checked = false;
-      $(provider + "-state").textContent = item.configured ? "已配置" : "还没配置";
+      $(provider + "-state").textContent = item.configured ? "已配置" : "未配置";
       $(provider + "-model-options").classList.add("hidden");
       $(provider + "-model-list").replaceChildren(new Option("请选择", ""));
       feedback(provider + "-feedback");
@@ -39,7 +39,7 @@
       const value = await api("/model-settings");
       if (generation !== modelGeneration) return;
       populate(value);
-      feedback("model-feedback", value.saved ? "" : "现在用的是启动时的设置，可以在这里修改。");
+      feedback("model-feedback", value.saved ? "" : "当前使用服务器自带的设置，保存后改用这里的。");
       $("model-fields").disabled = false;
     } catch (error) { if (generation === modelGeneration) feedback("model-feedback", error.message + " 请关闭后重试。", "error"); }
   }
@@ -66,37 +66,37 @@
         model_provider: result.provider, backup_model_name: result.backup.configured ? result.backup.model : null });
       if (generation !== modelGeneration) return;
       populate(result);
-      feedback("model-feedback", "已保存，下一个问题起生效。", "success");
+      feedback("model-feedback", "已保存。", "success");
     } catch (error) { if (generation === modelGeneration) feedback("model-feedback", "未保存：" + error.message, "error"); }
     finally { if (generation === modelGeneration) { modelBusy = false; $("model-fields").disabled = false; } }
   });
   const checkErrors = {
-    MODEL_NOT_CONFIGURED: "请补全服务地址、模型名称与密钥。", MODEL_TIMEOUT: "请求超时，请检查服务状态或调整超时。",
-    MODEL_CONNECTION_ERROR: "无法连接服务，请检查地址与网络。", INVALID_PROBE_CALL: "服务有回应，但没有按要求调用工具。",
-    MODEL_INVALID_RESPONSE: "服务的回应格式不对。", MODEL_TRUNCATED: "回答被截断了，把输出上限调大再试。",
+    MODEL_NOT_CONFIGURED: "请补全服务地址、模型名称与密钥。", MODEL_TIMEOUT: "请求超时，请检查服务，或调大超时秒数。",
+    MODEL_CONNECTION_ERROR: "无法连接服务，请检查地址与网络。", INVALID_PROBE_CALL: "服务有回应，但没有调用工具，请换一个模型。",
+    MODEL_INVALID_RESPONSE: "服务返回的格式有误。", MODEL_TRUNCATED: "回答被截断，请调大回答长度上限。",
   };
   async function checkModel(provider, kind) {
     if (modelBusy || !configuration || !$("model-form").reportValidity()) return;
     const generation = modelGeneration, body = { provider, configuration: draft() };
     modelBusy = true; $("model-fields").disabled = true;
-    feedback(provider + "-feedback", kind === "models" ? "正在获取模型列表…" : "正在检测，请稍候…");
+    feedback(provider + "-feedback", kind === "models" ? "正在获取模型列表…" : "正在测试…");
     try {
       const result = await api("/model-settings/" + kind, { method: "POST", body: JSON.stringify(body) });
       if (generation !== modelGeneration) return;
       if (kind === "models") {
         const item = result.providers[0];
         if (item.error || item.http_status !== 200 || !Array.isArray(item.models)) {
-          throw new Error(item.error === "MODEL_NOT_CONFIGURED" ? "请先填写服务地址和密钥。" : "无法获取模型列表" + (item.http_status ? "（HTTP " + item.http_status + "）" : "") + "，可手动填写模型名称。");
+          throw new Error(item.error === "MODEL_NOT_CONFIGURED" ? "请先填写服务地址和密钥。" : "无法获取模型列表" + (item.http_status ? "（HTTP " + item.http_status + "）" : "") + "，请手动填写模型名称。");
         }
         const choices = [...new Set(item.models)].sort().slice(0, 2000), select = $(provider + "-model-list");
         select.replaceChildren(new Option("请选择", ""), ...choices.map(name => new Option(name, name)));
         if (choices.includes($(provider + "-model").value)) select.value = $(provider + "-model").value;
         $(provider + "-model-options").classList.toggle("hidden", !choices.length);
-        feedback(provider + "-feedback", choices.length ? "已读取 " + choices.length + " 个模型，可选择后检测。" : "服务返回空列表，可手动填写模型名称。", choices.length ? "success" : "");
+        feedback(provider + "-feedback", choices.length ? "共 " + choices.length + " 个模型。" : "服务没有返回模型，请手动填写名称。", choices.length ? "success" : "");
       } else {
         const timing = "用时 " + (result.duration_ms / 1000).toFixed(1) + " 秒 · " + new Date(result.checked_at).toLocaleTimeString("zh-CN");
         const passed = result.status === "completed" && result.native_tool_call;
-        feedback(provider + "-feedback", (passed ? "连接正常，可以调用工具。" : "检测未通过：" + (checkErrors[result.error] || words.plain(result.message) || "请检查模型名称，以及服务是否支持工具调用。")) + "\n" + timing, passed ? "success" : "error");
+        feedback(provider + "-feedback", (passed ? "连接正常，可以调用工具。" : "测试未通过：" + (checkErrors[result.error] || words.plain(result.message) || "请检查模型名称，以及服务是否支持工具调用。")) + "\n" + timing, passed ? "success" : "error");
       }
     } catch (error) { if (generation === modelGeneration) feedback(provider + "-feedback", error.message, "error"); }
     finally { if (generation === modelGeneration) { modelBusy = false; $("model-fields").disabled = false; } }
@@ -106,7 +106,7 @@
     $(provider + "-probe").addEventListener("click", () => checkModel(provider, "probe"));
     $(provider + "-model-list").addEventListener("change", () => {
       if ($(provider + "-model-list").value) $(provider + "-model").value = $(provider + "-model-list").value;
-      feedback(provider + "-feedback", "模型名称已填入表单，检测通过后可保存。");
+      feedback(provider + "-feedback", "");
     });
     $(provider + "-clear-key").addEventListener("change", () => {
       $(provider + "-key").value = ""; $(provider + "-key").disabled = $(provider + "-clear-key").checked;
@@ -149,7 +149,7 @@
         $("history-list").append(button);
       }
       $("history-more").classList.toggle("hidden", !result.has_more);
-      feedback("history-feedback", $("history-list").children.length ? "" : historyQuery ? "没有找到。" : "还没有对话。");
+      feedback("history-feedback", $("history-list").children.length ? "" : historyQuery ? "没有匹配的对话。" : "还没有对话。");
     } catch (error) { if (generation === historyGeneration) feedback("history-feedback", error.message + " 点“查找”再试一次。", "error"); }
     finally { if (generation === historyGeneration) $("history-more").disabled = false; }
   }

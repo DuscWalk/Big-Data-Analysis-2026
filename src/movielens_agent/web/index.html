@@ -38,7 +38,7 @@
     <section id="assistant" class="talk" aria-label="对话">
       <span id="session-caption" class="sr-only">正在准备对话</span>
       <button id="open-result" class="result-pill hidden" type="button" data-kind="clean"><svg aria-hidden="true"><use href="/static/posters.svg#clean"/></svg><span></span></button>
-      <h1 class="greeting">一百万条电影评分，<br>想问点什么？</h1>
+      <h1 class="greeting">一百万条电影评分</h1>
       <div id="messages" class="messages" role="log" aria-label="对话内容" aria-live="polite" tabindex="0"></div>
       <div class="composer">
         <div id="notice" role="alert" class="notice hidden"></div>
@@ -46,11 +46,11 @@
         <div class="suggestions"><button id="suggest-explain" class="secondary" type="button">解释这份结果</button><button id="suggest-run" class="secondary" type="button">再清洗一次</button></div>
         <form id="chat-form">
           <div id="agent-attachment" class="agent-attachment hidden"><div><strong id="attached-name">清洗数据</strong><small id="attached-count"></small></div><button id="remove-data" class="text-button" type="button" aria-label="移除数据">移除</button></div>
-          <label class="sr-only" for="prompt">输入</label><textarea id="prompt" rows="2" maxlength="6000" placeholder="问一个问题，或者点下面的海报开始"></textarea>
+          <label class="sr-only" for="prompt">输入</label><textarea id="prompt" rows="2" maxlength="6000" placeholder="输入问题"></textarea>
           <div class="compose-footer">
             <div id="analysis-methods" class="analysis-methods hidden">
               <label>做什么<select id="analysis-kind"><option value="classification">预测喜好</option><option value="clustering">观众分群</option><option value="reduction">画像降维</option></select></label>
-              <label>用什么方法<select id="analysis-method"><option value="">两种都试，自动对比</option></select></label>
+              <label>方法<select id="analysis-method"><option value="">两种都用</option></select></label>
               <button id="analysis-compare" class="text-button hidden" type="button" aria-pressed="false">加一种对比</button>
               <div id="analysis-compare-row" class="hidden"><label>对比<select id="analysis-second"></select></label><button id="remove-compare" class="text-button" type="button" aria-label="取消对比">取消</button></div>
               <p id="analysis-auto-note" class="sr-only"></p>
@@ -68,10 +68,10 @@
         <p class="caption"><span id="model-state">正在读取模型…</span><span id="send-state">Ctrl + Enter 发送</span></p>
       </div>
       <div class="posters" aria-label="可以做的事">
-        <button type="button" class="poster" data-kind="clean"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#clean"/></svg><strong>清洗数据</strong><span>找出坏记录，给质量打分，留下干净的</span></button>
-        <button type="button" class="poster" data-kind="predict"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#predict"/></svg><strong>预测喜好</strong><span>这个人会给这部电影打高分吗</span></button>
-        <button type="button" class="poster" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><strong>观众分群</strong><span>哪些人口味相近，各自爱看什么</span></button>
-        <button type="button" class="poster" data-kind="reduce"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><strong>画像降维</strong><span>把一堆特征压成一张能看懂的图</span></button>
+        <button type="button" class="poster" data-kind="clean"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#clean"/></svg><strong>清洗数据</strong><span>隔离坏记录并打分</span></button>
+        <button type="button" class="poster" data-kind="predict"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#predict"/></svg><strong>预测喜好</strong><span>某位用户会不会给某部电影打 4 分以上</span></button>
+        <button type="button" class="poster" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><strong>观众分群</strong><span>按看过的类型和打分，把用户分成几群</span></button>
+        <button type="button" class="poster" data-kind="reduce"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><strong>画像降维</strong><span>把用户特征压到 2 维，画成散点图</span></button>
       </div>
     </section>
     <aside id="results" class="screen hidden" data-kind="clean" aria-labelledby="result-title">
@@ -86,43 +86,42 @@
         <div id="analysis-task-summary" class="result-sections hidden"></div>
         <div id="quality" class="result-sections hidden">
           <section class="kept">
-            <p><strong id="summary-retained" class="figure">—</strong><span>条评分留了下来</span></p>
+            <p><strong id="summary-retained" class="figure">—</strong><span>条评分保留下来</span></p>
             <div id="summary-flow" class="flow" role="img"></div>
             <p id="summary-text" class="note"></p>
           </section>
           <section id="quality-area" aria-labelledby="quality-title">
-            <div class="section-heading"><h3 id="quality-title">质量分数，清洗前后</h3><div class="legend"><span><i class="before"></i>清洗前</span><span><i class="after"></i>清洗后</span></div></div>
+            <div class="section-heading"><h3 id="quality-title">质量分数</h3><div class="legend"><span><i class="before"></i>清洗前</span><span><i class="after"></i>清洗后</span></div></div>
             <div id="metrics" class="metrics"></div>
-            <p class="note">满分表示通过了全部检查，不代表内容一定真实。时效分低是因为大多数评分写得较早，清洗不会让旧评分变新。</p>
+            <p class="note">满分只表示通过检查，不保证内容真实。时效性按评分时间计算，旧评分得分低。</p>
           </section>
           <section aria-labelledby="reasons-title">
-            <div class="section-heading"><h3 id="reasons-title">找到了哪些问题</h3><div id="reason-tables" class="segments" role="group" aria-label="选择数据表"></div></div>
+            <div class="section-heading"><h3 id="reasons-title">发现的问题</h3><div id="reason-tables" class="segments" role="group" aria-label="选择数据表"></div></div>
             <div id="reasons" class="reasons"></div>
-            <p class="note">一条记录可能同时有几个问题，所以次数加起来会超过隔离的条数。点一项看原始记录。</p>
+            <p class="note">一条记录可能有多个问题，次数之和会大于隔离条数。点击可看原始记录。</p>
           </section>
           <section aria-labelledby="dispositions-title">
-            <h3 id="dispositions-title">三张表各留下多少</h3>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="各表处理结果"><table><thead><tr><th scope="col"></th><th scope="col">原始</th><th scope="col">留下</th><th scope="col">其中修好</th><th scope="col">重复</th><th scope="col">隔离</th></tr></thead><tbody id="dispositions"></tbody></table></div>
+            <h3 id="dispositions-title">各表处理结果</h3>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="各表处理结果"><table><thead><tr><th scope="col"></th><th scope="col">原始</th><th scope="col">保留</th><th scope="col">其中修复</th><th scope="col">重复</th><th scope="col">隔离</th></tr></thead><tbody id="dispositions"></tbody></table></div>
           </section>
-          <section aria-labelledby="splits-title"><h3 id="splits-title">按时间切成三段，供后面分析用</h3><div id="splits"></div></section>
+          <section aria-labelledby="splits-title"><h3 id="splits-title">数据划分</h3><div id="splits"></div></section>
           <section aria-labelledby="sample-title">
-            <div class="section-heading"><h3 id="sample-title">清洗后的样子</h3><div id="sample-tables" class="segments" role="group" aria-label="选择数据表"></div></div>
+            <div class="section-heading"><h3 id="sample-title">清洗后的数据</h3><div id="sample-tables" class="segments" role="group" aria-label="选择数据表"></div></div>
             <div id="sample" class="table-scroll"></div>
           </section>
           <section id="evidence-area" aria-labelledby="downloads-title"><h3 id="downloads-title">下载</h3><div id="downloads" class="downloads"></div></section>
         </div>
-        <details id="task-configuration-panel" class="hidden"><summary>用的方案和分数算法</summary><dl id="task-configuration" class="result-properties"></dl><div id="method"></div></details>
+        <details id="task-configuration-panel" class="hidden"><summary>清洗方案和分数算法</summary><dl id="task-configuration" class="result-properties"></dl><div id="method"></div></details>
       </div>
     </aside>
   </main>
   <dialog id="model-dialog" class="management-dialog" aria-labelledby="model-dialog-title">
-    <div class="dialog-heading"><h2 id="model-dialog-title">模型与连接</h2><button type="button" class="secondary dialog-close" data-close="model-dialog" aria-label="关闭模型设置">关闭</button></div>
-    <p class="dialog-description">选择由哪个模型来回答。已保存的密钥不会显示出来。</p>
+    <div class="dialog-heading"><h2 id="model-dialog-title">模型设置</h2><button type="button" class="secondary dialog-close" data-close="model-dialog" aria-label="关闭模型设置">关闭</button></div>
     <form id="model-form" autocomplete="off">
       <fieldset id="model-fields" disabled>
         <div class="settings-grid">
           <label class="field">使用服务<select id="model-provider"><option value="auto">先用主服务，失败再用备用</option><option value="primary">只用主服务</option><option value="backup">只用备用服务</option></select></label>
-          <label class="field">最多等几秒<input id="model-timeout" type="number" min="1" max="180" step="any" required></label>
+          <label class="field">超时（秒）<input id="model-timeout" type="number" min="1" max="180" step="any" required></label>
           <label class="field">回答长度上限（token）<input id="model-max-tokens" type="number" min="64" max="8192" step="1" required></label>
         </div>
         <div class="providers-grid">
@@ -130,10 +129,10 @@
             <div class="provider-heading"><h3 id="primary-title">主服务</h3><span id="primary-state" class="note"></span></div>
             <label class="field">服务地址<input id="primary-url" type="url" maxlength="2048" placeholder="https://example.com/v1" spellcheck="false" autocomplete="off"></label>
             <label class="field">模型名称<input id="primary-model" type="text" maxlength="200" placeholder="例如 deepseek-v4-flash" spellcheck="false" autocomplete="off"></label>
-            <label class="field">密钥<input id="primary-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="尚未配置" aria-describedby="primary-key-help"></label>
-            <p id="primary-key-help" class="note">留空就继续用已保存的密钥。换了服务地址要重新填写。</p>
+            <label class="field">密钥<input id="primary-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="未配置" aria-describedby="primary-key-help"></label>
+            <p id="primary-key-help" class="note">更换服务地址后需重新填写密钥。</p>
             <label class="check-field"><input id="primary-clear-key" type="checkbox">清除已保存密钥</label>
-            <div class="provider-actions"><button id="primary-models" class="secondary" type="button">获取模型列表</button><button id="primary-probe" class="secondary" type="button">检测能不能用</button></div>
+            <div class="provider-actions"><button id="primary-models" class="secondary" type="button">获取模型列表</button><button id="primary-probe" class="secondary" type="button">测试连接</button></div>
             <div id="primary-model-options" class="hidden"><label class="field">从列表里选<select id="primary-model-list"><option value="">请选择</option></select></label></div>
             <p id="primary-feedback" class="panel-feedback" role="status" aria-live="polite"></p>
           </section>
@@ -141,15 +140,15 @@
             <div class="provider-heading"><h3 id="backup-title">备用服务</h3><span id="backup-state" class="note"></span></div>
             <label class="field">服务地址<input id="backup-url" type="url" maxlength="2048" placeholder="https://example.com/v1" spellcheck="false" autocomplete="off"></label>
             <label class="field">模型名称<input id="backup-model" type="text" maxlength="200" placeholder="例如 deepseek-v4-flash" spellcheck="false" autocomplete="off"></label>
-            <label class="field">密钥<input id="backup-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="尚未配置" aria-describedby="backup-key-help"></label>
-            <p id="backup-key-help" class="note">留空就继续用已保存的密钥。换了服务地址要重新填写。</p>
+            <label class="field">密钥<input id="backup-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="未配置" aria-describedby="backup-key-help"></label>
+            <p id="backup-key-help" class="note">更换服务地址后需重新填写密钥。</p>
             <label class="check-field"><input id="backup-clear-key" type="checkbox">清除已保存密钥</label>
-            <div class="provider-actions"><button id="backup-models" class="secondary" type="button">获取模型列表</button><button id="backup-probe" class="secondary" type="button">检测能不能用</button></div>
+            <div class="provider-actions"><button id="backup-models" class="secondary" type="button">获取模型列表</button><button id="backup-probe" class="secondary" type="button">测试连接</button></div>
             <div id="backup-model-options" class="hidden"><label class="field">从列表里选<select id="backup-model-list"><option value="">请选择</option></select></label></div>
             <p id="backup-feedback" class="panel-feedback" role="status" aria-live="polite"></p>
           </section>
         </div>
-        <p class="note">检测会给服务发一条很短的消息，不会开始清洗。</p>
+        <p class="note">测试连接会向模型发送一条短消息。</p>
         <div class="dialog-footer"><div><p id="model-save-caption" class="note">保存后从下一个问题起生效。</p><p id="model-feedback" class="panel-feedback" role="status" aria-live="polite"></p></div><button id="save-model-settings" type="submit">保存设置</button></div>
       </fieldset>
     </form>
@@ -163,48 +162,46 @@
   </dialog>
   <dialog id="governance-dialog" class="management-dialog" aria-labelledby="governance-dialog-title">
     <div class="dialog-heading"><h2 id="governance-dialog-title">清洗方案</h2><button id="close-governance-settings" type="button" class="secondary" aria-label="关闭清洗方案">关闭</button></div>
-    <p class="dialog-description">决定哪些记录要隔离、分数怎么算。也可以直接在对话里说。保存不会开始清洗，已经跑过的结果不受影响。</p>
+    <p class="dialog-description">保存方案不会启动清洗，已有结果不变。</p>
     <form id="governance-form">
       <fieldset id="governance-fields" disabled>
         <label class="field">已保存方案<select id="governance-saved"></select></label>
-        <p id="governance-default-caption" class="note"></p>
         <label class="field">方案名称<input id="governance-name" type="text" maxlength="80" required></label>
         <section class="governance-card" aria-labelledby="governance-rules-title">
           <h3 id="governance-rules-title">清洗规则</h3>
-          <p class="note">下面几种可疑情况平时只做提醒。打开后会直接隔离，相关的评分也可能跟着隔离。</p>
-          <label class="switch-field"><input id="governance-zip" type="checkbox" role="switch"><span>隔离写法少见的邮编<small>只接受 5 位数字，或 5 位加连字符再加 4 位。写法不同不一定就是错的。</small></span></label>
+          <p class="note">以下情况默认只提醒。打开后会隔离这些记录，关联的评分也可能被隔离。</p>
+          <label class="switch-field"><input id="governance-zip" type="checkbox" role="switch"><span>隔离写法少见的邮编<small>常见写法为 12345 或 12345-6789。</small></span></label>
           <label class="switch-field"><input id="governance-title" type="checkbox" role="switch"><span>隔离片名里没有年份的电影<small>片名末尾应有年份，例如 (1995)。</small></span></label>
-          <label class="switch-field"><input id="governance-encoding" type="checkbox" role="switch"><span>隔离疑似乱码的电影<small>不会猜着改，原文会留着。</small></span></label>
+          <label class="switch-field"><input id="governance-encoding" type="checkbox" role="switch"><span>隔离疑似乱码的电影<small>保留原文，不自动修正。</small></span></label>
           <div class="settings-grid governance-times">
             <label class="field">最早的评分时间（UTC，包含）<input id="governance-min" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
             <label class="field">最晚的评分时间（UTC，包含）<input id="governance-max" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
           </div>
-          <details><summary>始终会检查的内容</summary><p class="note">内容缺失、格式不对、评分不在 1 到 5、找不到对应用户或电影的记录始终会隔离。同一条评分互相矛盾时全部隔离，完全重复时保留一条。缺失的内容不会猜测补全。</p></details>
+          <details><summary>固定规则</summary><p class="note">一定隔离：内容缺失、格式不对、评分不在 1 到 5、找不到对应的用户或电影、同一条数据互相矛盾。完全重复的保留一条。</p></details>
         </section>
         <section class="governance-card" aria-labelledby="governance-metrics-title">
-          <h3 id="governance-metrics-title">质量分数怎么算</h3>
-          <label class="switch-field"><input id="governance-reference-linked" type="checkbox" role="switch"><span>以最晚的评分时间为准，判断评分新不新<small>关闭后可以单独选一个时间，不影响接受哪些评分。</small></span></label>
+          <h3 id="governance-metrics-title">质量分数算法</h3>
+          <label class="switch-field"><input id="governance-reference-linked" type="checkbox" role="switch"><span>用最晚的评分时间作为时效基准<small>关闭后可另选时间，不影响隔离哪些评分。</small></span></label>
           <div class="settings-grid governance-times">
-            <label class="field">以哪个时间为准（UTC）<input id="governance-reference" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
-            <label class="field">多少天内算新<input id="governance-window" type="number" min="0.000011574" step="any" required></label>
+            <label class="field">时效基准（UTC）<input id="governance-reference" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
+            <label class="field">基准前多少天内算新评分<input id="governance-window" type="number" min="0.000011574" step="any" required></label>
           </div>
-          <label class="switch-field"><input id="governance-equal-weights" type="checkbox" role="switch"><span>三张表一样重要<small>关闭后可以分别设权重，例如 1:1:3。时效性始终只看评分。</small></span></label>
+          <label class="switch-field"><input id="governance-equal-weights" type="checkbox" role="switch"><span>三张表权重相同<small>时效性只看评分表，不受权重影响。</small></span></label>
           <div class="settings-grid">
             <label class="field">用户表权重<input id="governance-weight-users" type="number" min="1" max="1000" step="1" required></label>
             <label class="field">电影表权重<input id="governance-weight-movies" type="number" min="1" max="1000" step="1" required></label>
             <label class="field">评分表权重<input id="governance-weight-ratings" type="number" min="1" max="1000" step="1" required></label>
           </div>
-          <p class="note">清洗前后用同一套算法，分数高不代表内容真实。</p>
         </section>
         <section class="governance-card" aria-labelledby="governance-split-title">
-          <h3 id="governance-split-title">按时间切成三段</h3>
+          <h3 id="governance-split-title">数据划分</h3>
           <div class="settings-grid governance-times">
             <label class="field">训练集截止（UTC，包含）<input id="governance-train" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
             <label class="field">验证集截止（UTC，包含）<input id="governance-validation" type="datetime-local" step="1" min="1970-01-01T00:00:00" max="9999-12-31T23:59:59" required></label>
           </div>
-          <p class="note">训练截止要早于验证截止，两者都在允许的时间范围内。</p>
+          <p class="note">训练截止须早于验证截止，且都在评分时间范围内。</p>
         </section>
-        <div class="dialog-footer governance-footer"><div><p class="note">设为默认后，之后的清洗都用它。旧方案仍然可以选。</p><p id="governance-feedback" class="panel-feedback" role="status" aria-live="polite"></p></div><div class="governance-actions"><button id="governance-save" type="submit" class="secondary">保存并选用</button><button id="governance-set-default" type="button">设为默认</button></div></div>
+        <div class="dialog-footer governance-footer"><div><p class="note">设为默认后，新的清洗都用这套方案。</p><p id="governance-feedback" class="panel-feedback" role="status" aria-live="polite"></p></div><div class="governance-actions"><button id="governance-save" type="submit" class="secondary">保存并选用</button><button id="governance-set-default" type="button">设为默认</button></div></div>
       </fieldset>
     </form>
   </dialog>
