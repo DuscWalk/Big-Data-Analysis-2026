@@ -21,26 +21,26 @@
   </header>
   <main class="page">
     <header class="intro">
-      <h1>同一道题，两种做法</h1>
-      <p>标准调用把每次的完整结果都还给模型。PTC 让模型写一段程序，服务器算完只送回摘要。数据、模型和题目都一样，看看谁更省。</p>
+      <h1>标准调用与 PTC 对照</h1>
+      <p>标准调用：每次计算的完整结果都发回模型。<br>PTC：模型写一段程序，服务器执行后只发回摘要。两组的数据、模型和题目相同。</p>
       <div class="intro-tools">
-        <div class="segments" role="group" aria-label="看哪里的结果">
-          <button id="live-tab" aria-pressed="true" type="button">现场跑一次</button>
-          <button id="history-tab" aria-pressed="false" type="button">看历史记录</button>
+        <div class="segments" role="group" aria-label="结果来源">
+          <button id="live-tab" aria-pressed="true" type="button">现场运行</button>
+          <button id="history-tab" aria-pressed="false" type="button">历史记录</button>
         </div>
         <a id="pdf" class="button secondary" href="35.pdf" download="实验报告.pdf" hidden>下载实验报告</a>
       </div>
     </header>
     <div id="cases" role="group" aria-label="选一道题">
-      <button type="button" data-case="2.1" data-kind="reduce"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>单类降维</strong><span>只看动作片观众</span></span><b class="case-saving"></b></button>
-      <button type="button" data-case="2.2" data-kind="reduce" aria-pressed="true"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>十类降维</strong><span>十种电影各算一遍</span></span><b class="case-saving"></b></button>
-      <button type="button" data-case="3.1" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>单类分群</strong><span>只看动作片观众</span></span><b class="case-saving"></b></button>
-      <button type="button" data-case="3.2" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>十类分群</strong><span>十种电影各算一遍</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="2.1" data-kind="reduce"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>单类降维</strong><span>动作片观众</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="2.2" data-kind="reduce" aria-pressed="true"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#reduce"/></svg><span><strong>十类降维</strong><span>动作、喜剧等 10 类观众</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="3.1" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>单类分群</strong><span>动作片观众</span></span><b class="case-saving"></b></button>
+      <button type="button" data-case="3.2" data-kind="cluster"><svg viewBox="0 0 240 240" aria-hidden="true"><use href="/static/posters.svg#cluster"/></svg><span><strong>十类分群</strong><span>动作、喜剧等 10 类观众</span></span><b class="case-saving"></b></button>
     </div>
     <section id="launcher" aria-labelledby="experiment">
       <div><h2 id="experiment">十类降维</h2><p id="description"></p></div>
-      <div class="actions"><label class="sr-only" for="mode">用哪种做法</label>
-        <select id="mode"><option value="both">两种都跑</option><option value="standard">只跑标准调用</option><option value="ptc">只跑 PTC</option></select>
+      <div class="actions"><label class="sr-only" for="mode">做法</label>
+        <select id="mode"><option value="both">标准调用和 PTC</option><option value="standard">只运行标准调用</option><option value="ptc">只运行 PTC</option></select>
         <button id="run" type="button" disabled>开始</button>
       </div>
     </section>
@@ -48,7 +48,7 @@
     <p id="notice" class="note" role="status">正在连接服务器…</p>
     <section id="progress" class="columns" aria-label="进度" hidden></section>
     <div id="lab" hidden>
-      <section class="score" aria-label="用了多少 Token">
+      <section class="score" aria-label="Token 用量">
         <div id="headline"></div>
         <div id="bars"></div>
       </section>
@@ -66,20 +66,20 @@
         <p id="records" class="note"></p>
       </section>
       <section id="evidence">
-        <div class="heading"><h2>算出来的结果</h2><button id="csv" type="button" class="secondary">导出表格</button></div>
+        <div class="heading"><h2>计算结果</h2><button id="csv" type="button" class="secondary">导出表格</button></div>
         <div id="verdict"></div>
         <div id="table"></div>
         <div id="drill"></div>
       </section>
-      <section id="all"><h2>四道题放在一起看</h2><div id="overview"></div></section>
+      <section id="all"><h2>四道题汇总</h2><div id="overview"></div></section>
     </div>
   </main>
   <div id="tip" role="tooltip" hidden></div>
   <dialog id="confirm" aria-labelledby="confirm-title">
-    <form id="form"><h2 id="confirm-title">要开始了</h2><p id="target"></p>
-      <p id="cost" class="note">这会真的调用模型，产生费用。跑的时候可以先去看历史记录。</p>
+    <form id="form"><h2 id="confirm-title">确认运行</h2><p id="target"></p>
+      <p id="cost" class="note">会调用模型并产生费用。</p>
       <label id="code-field" hidden>演示授权码<input id="code" type="password" minlength="12" maxlength="128" autocomplete="off"></label>
-      <div class="actions"><button type="button" class="secondary" id="cancel">取消</button><button id="submit">确认并开始</button></div>
+      <div class="actions"><button type="button" class="secondary" id="cancel">取消</button><button id="submit">开始运行</button></div>
     </form>
   </dialog>
 </body>

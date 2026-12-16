@@ -1,10 +1,10 @@
 "use strict";
 const state = { session: null, task: null, detail: null, qualityTask: null, sending: false, timer: null, messageTimer: null, epoch: 0, navigation: 0, messageLoad: 0, configurationRef: null, configurationSelection: 0, explained: new Set(), inflight: new Set(), drafts: new Map(), empty: true, dismissed: null };
-const statuses = { queued: "排队中", running: "进行中", succeeded: "已完成", failed: "没有完成", unknown: "等待核实" };
+const statuses = { queued: "排队中", running: "进行中", succeeded: "已完成", failed: "未完成", unknown: "状态待确认" };
 const kinds = { clean: "清洗结果", predict: "预测结果", cluster: "分群结果", reduce: "降维结果" };
 const labels = words.tables, dimensions = words.dimensions;
 const number = value => Number.isFinite(value) ? value.toLocaleString("zh-CN") : "—";
-const score = value => Number.isFinite(value) ? String(Number(value.toFixed(2))) : "无法评价";
+const score = value => Number.isFinite(value) ? String(Number(value.toFixed(2))) : "无法计算";
 const utc = value => new Date(value * 1000).toISOString().slice(0, 16).replace("T", " ");
 const clock = value => new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const narrow = matchMedia("(max-width: 900px)");
@@ -107,7 +107,7 @@ async function renderMessage(item, session) {
   container.append(node("h3", mine ? "你" : "助手", "sr-only"));
   const body = node("div", undefined, "body");
   if (mine) {
-    body.textContent = item.content.trim();
+    body.textContent = words.asked(item.content);
     if (body.textContent.length > 280) {
       body.classList.add("clamped");
       const more = node("button", "展开", "text-button"); more.type = "button";
@@ -117,7 +117,7 @@ async function renderMessage(item, session) {
     return container;
   }
   const receipt = meta.response_origin === "application_receipt";
-  body.append(words.markdown(meta.analysis_selection && receipt ? "开始分析了。算完后我会接着回答这个问题。" : words.plain(item.content)));
+  body.append(words.markdown(meta.analysis_selection && receipt ? "正在分析，算完后会在这里回答。" : words.plain(item.content)));
   container.append(body);
   if (meta.analysis_selection) await window.analysisWorkbench?.decorate(container, item, session);
   else if (receipt && meta.task_ids?.length) container.append(resultCard("clean", meta.task_ids.at(-1)));
@@ -132,7 +132,7 @@ async function renderMessage(item, session) {
       retry.addEventListener("click", () => retryExplanation(item).catch(error => notice(error.message)));
       actions.append(retry);
     }
-    const report = node("button", "先看清洗结果", "secondary report-view"); report.type = "button";
+    const report = node("button", "查看清洗结果", "secondary report-view"); report.type = "button";
     report.addEventListener("click", () => openTask(item.task_id).catch(error => notice(error.message)));
     actions.append(report);
   }
@@ -144,7 +144,7 @@ async function renderMessage(item, session) {
 // What the assistant looked up, in words. The untouched records are a download.
 function callRecord(container, actions, item, session) {
   const meta = item.metadata, count = meta.tool_calls?.length || 0;
-  const button = node("button", count ? "查了 " + count + " 次数据" : "怎么得出的", "text-button trace"), view = node("div", undefined, "trace-view hidden");
+  const button = node("button", count ? "查了 " + count + " 次数据" : "查看依据", "text-button trace"), view = node("div", undefined, "trace-view hidden");
   button.type = "button"; view.id = "call-" + item.message_id;
   button.setAttribute("aria-controls", view.id); button.setAttribute("aria-expanded", "false");
   const load = () => api("/sessions/" + encodeURIComponent(session) + "/messages/" + encodeURIComponent(item.message_id) + "/calls").then(result => ({
@@ -159,7 +159,7 @@ function callRecord(container, actions, item, session) {
       for (const call of record.tools) {
         const good = (call.result?.status || call.status) === "completed";
         const step = node("li", words.tool(call.tool_name)); step.dataset.status = good ? "succeeded" : "failed";
-        step.append(node("span", (good ? "" : "没有成功") + (call.requested_by === "application" ? (good ? "" : "，") + "系统自动核对" : ""), "note")); steps.append(step);
+        step.append(node("span", (good ? "" : "失败") + (call.requested_by === "application" ? (good ? "" : "，") + "系统自动核对" : ""), "note")); steps.append(step);
       }
       const used = [...new Set((meta.model_calls || []).flatMap(call => call.attempts || []).filter(attempt => attempt.status === "completed").map(attempt => attempt.model + (attempt.provider === "backup" ? "（备用）" : "")))];
       view.replaceChildren(...(steps.children.length ? [steps] : []), ...(used.length ? [node("p", "由 " + used.join("、") + " 回答", "note")] : []), words.rawDownload("下载原始记录", "调用记录.json", load));
@@ -169,7 +169,7 @@ function callRecord(container, actions, item, session) {
 }
 function resultCard(kind, taskId) {
   const card = node("button", undefined, "result-card"); card.type = "button"; card.dataset.kind = kind;
-  card.append(art(kind), node("strong", kinds[kind]), node("span", "点开查看"));
+  card.append(art(kind), node("strong", kinds[kind]));
   card.addEventListener("click", () => openTask(taskId).catch(error => notice(error.message)));
   return card;
 }
@@ -213,7 +213,7 @@ async function loadMessages() {
   const latest = box.lastElementChild;
   if (latest) box.scrollTop += latest.getBoundingClientRect().top - box.getBoundingClientRect().top - 24;
 }
-function sending(active, text = "正在想…") {
+function sending(active, text = "正在回答…") {
   state.sending = active; $("send").disabled = active || !!window.analysisWorkbench?.blocked();
   document.querySelectorAll("#analysis-kind,#analysis-method,#analysis-second,#analysis-compare,#remove-compare,#remove-data,#upload-data,.poster,.data-source").forEach(element => { element.disabled = active; });
   $("send-state").textContent = active ? "" : "Ctrl + Enter 发送";
@@ -348,14 +348,14 @@ function renderStages(task) {
   if ($("attempts-panel").dataset.state !== task.task_id + task.status) { $("attempts-panel").dataset.state = task.task_id + task.status; $("attempts-panel").open = task.status !== "succeeded"; }
   const at = entries.findIndex(entry => ["running", "failed", "unknown"].includes(entry.status)), done = entries.filter(entry => entry.status === "succeeded").length;
   const position = "第 " + ((at < 0 ? Math.min(done, entries.length - 1) : at) + 1) + " 步，共 " + entries.length + " 步";
-  $("attempts-summary").textContent = task.status === "succeeded" ? "清洗分了 " + entries.length + " 步，看看每步用了多久" : task.status === "queued" ? "在排队，马上开始" : active ? "正在清洗，" + position : "停在" + position;
+  $("attempts-summary").textContent = task.status === "succeeded" ? "清洗步骤和用时" : task.status === "queued" ? "排队中" : active ? "正在清洗，" + position : "停在" + position;
   $("attempts").replaceChildren(...entries.map(entry => {
     const item = node("li"); item.dataset.status = entry.status;
     item.append(node("strong", words.stages[entry.stage] || "其他处理"));
-    const text = entry.status === "succeeded" ? duration(entry.started_at, entry.ended_at) : entry.status === "pending" ? (active ? "" : "没有执行") : statuses[entry.status];
+    const text = entry.status === "succeeded" ? duration(entry.started_at, entry.ended_at) : entry.status === "pending" ? (active ? "" : "未执行") : statuses[entry.status];
     if (text) item.append(node("span", text));
     if (entry.status !== "running") return item;
-    const metrics = entry.progress?.metrics?.length ? entry.progress.metrics : [{ label: "还没有可计量的进度", waiting: true }];
+    const metrics = entry.progress?.metrics?.length ? entry.progress.metrics : [{ label: "暂无进度", waiting: true }];
     for (const metric of metrics) {
       const row = node("div", undefined, "meter"), bar = node("progress"), value = metric.waiting ? "" : progressText(metric);
       bar.setAttribute("aria-label", words.plain(metric.label));
@@ -394,7 +394,7 @@ async function loadTask(autoExplain = true) {
 }
 function elapsed(task) {
   const times = (task.attempts || []).filter(attempt => attempt.started_at && attempt.ended_at), text = times.length && duration(times[0].started_at, times.at(-1).ended_at);
-  return text ? "用了 " + text : "";
+  return text ? "用时 " + text : "";
 }
 function renderConfiguration(task) {
   const { rules, metrics, split } = task.configuration, weights = metrics.table_weights;
@@ -402,9 +402,9 @@ function renderConfiguration(task) {
   const values = {
     "方案": task.configuration_name || "默认方案",
     "接受的评分时间": utc(rules.timestamp_min) + " 到 " + utc(rules.timestamp_max),
-    "额外隔离": extra.join("、") || "没有",
-    "怎样算新评分": utc(metrics.reference_time) + " 之前 " + number(metrics.window_seconds / 86400) + " 天内",
-    "三张表的权重": weights ? "用户 " + weights.users + "，电影 " + weights.movies + "，评分 " + weights.ratings : "一样重",
+    "额外隔离": extra.join("、") || "无",
+    "新评分范围": utc(metrics.reference_time) + " 之前 " + number(metrics.window_seconds / 86400) + " 天内",
+    "三张表权重": weights ? "用户 " + weights.users + "，电影 " + weights.movies + "，评分 " + weights.ratings : "相同",
     "训练期截止": utc(split.train_end), "验证期截止": utc(split.validation_end),
   };
   $("task-configuration").replaceChildren(...Object.entries(values).flatMap(([key, value]) => [node("dt", key), node("dd", value)]));
@@ -419,7 +419,7 @@ async function explain(taskId, attempt = 0) {
     if (error.status === 409 && attempt < 15) {
       state.explained.delete(taskId); setTimeout(() => explain(taskId, attempt + 1), 2000); return;
     }
-    notice("清洗已经完成，但没能自动讲解结果：" + error.message);
+    notice("清洗已完成，但结果解释失败：" + error.message);
   }
   if (session === state.session) await loadMessages();
 }
@@ -444,7 +444,7 @@ function renderQuality(value, task) {
   const epoch = state.epoch, { before, after } = value, ratings = after.dispositions.ratings, input = before.tables.ratings.rows;
   $("quality").classList.remove("hidden");
   $("summary-retained").textContent = number(after.tables.ratings.rows);
-  const parts = [["kept", "留下", after.tables.ratings.rows], ["deduplicated", "去重", ratings.deduplicated || 0], ["quarantined", "隔离", ratings.quarantined || 0]].filter(part => part[2] > 0);
+  const parts = [["kept", "保留", after.tables.ratings.rows], ["deduplicated", "去重", ratings.deduplicated || 0], ["quarantined", "隔离", ratings.quarantined || 0]].filter(part => part[2] > 0);
   const share = count => input ? (count / input * 100).toFixed(1) + "%" : "—";
   $("summary-flow").replaceChildren(...parts.map(([kind, label, count]) => {
     const part = node("span", undefined, kind);
@@ -452,7 +452,7 @@ function renderQuality(value, task) {
     part.style.flex = count + " 0 0"; part.title = label + " " + number(count) + " 条"; return part;
   }));
   $("summary-flow").setAttribute("aria-label", parts.map(([, label, count]) => label + " " + number(count) + " 条").join("，"));
-  $("summary-text").textContent = "原始数据有 " + number(input) + " 条评分，" + parts.slice(1).map(([, label, count]) => label + "了 " + number(count) + " 条").join("，") + "。隔离的记录不会丢，单独存着，可以下载查看。";
+  $("summary-text").textContent = ["原始 " + number(input) + " 条", ...parts.slice(1).map(([, label, count]) => label + " " + number(count) + " 条")].join("，") + "。每条记录的去向见下方“逐条处理记录”。";
 
   $("metrics").replaceChildren(...Object.entries(dimensions).map(([key, label]) => {
     const a = before.overall[key].score, b = after.overall[key].score;
@@ -502,13 +502,13 @@ function renderReasons(value, task, table, epoch) {
           const line = node("p"), others = example.reasons.filter(reason => reason !== code).map(words.rule);
           line.append(node("code", example.raw_preview), node("span", "原始数据第 " + number(example.source_ref.line) + " 行" + (others.length ? "，同时" + others.join("、") : ""))); return line;
         }));
-        if (!view.children.length) view.append(node("p", "没有留下例子。", "note"));
+        if (!view.children.length) view.append(node("p", "没有示例记录。", "note"));
       } catch (error) { view.replaceChildren(node("p", error.message, "note")); }
     });
     item.append(button, view); return item;
   }));
-  if (!entries.length) $("reasons").append(node("p", "没有发现问题。", "note"));
-  if (warnings.length) $("reasons").append(node("p", "另外提醒了 " + warnings.map(([code, count]) => words.rule(code) + " " + number(count) + " 条").join("、") + "。是否隔离由清洗方案决定。", "note"));
+  if (!entries.length) $("reasons").append(node("p", "未发现问题。", "note"));
+  if (warnings.length) $("reasons").append(node("p", "仅提醒：" + warnings.map(([code, count]) => words.rule(code) + " " + number(count) + " 条").join("、") + "。是否隔离由清洗方案决定。", "note"));
 }
 async function renderSample(task, table, epoch) {
   const box = $("sample"), artifact = task.artifacts.find(item => item.kind === "cleaned_dataset");
@@ -534,7 +534,7 @@ function renderMethod(value) {
   }
   head.append(row); table.append(head, body); wrap.append(table); wrap.tabIndex = 0;
   for (const text of value.limitations) list.append(node("li", words.plain(text)));
-  $("method").replaceChildren(node("h4", "分数怎么来的"), node("p", "每一项都是“通过检查的数量 ÷ 应该检查的数量”，再把三张表按权重合起来。时效性只看评分。", "note"), wrap, node("h4", "这些分数说明不了的"), list);
+  $("method").replaceChildren(node("h4", "分数算法"), node("p", "每项分数 = 通过检查的数量 ÷ 应检查的数量，三张表按权重合并。时效性只看评分表。", "note"), wrap, node("h4", "未验证内容和局限"), list);
 }
 function fileSize(bytes) {
   if (!Number.isFinite(bytes)) return "下载";
@@ -555,8 +555,8 @@ function renderSplits(value) {
 }
 $("chat-form").addEventListener("submit", event => { event.preventDefault(); send($("prompt").value).catch(error => notice(error.message)); });
 $("prompt").addEventListener("keydown", event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); $("chat-form").requestSubmit(); } });
-$("suggest-run").addEventListener("click", () => { $("prompt").value = "请使用当前选择的清洗方案清洗 MovieLens 1M，评估前后五维质量，并说明处理的问题与局限。"; $("prompt").focus(); });
-$("suggest-explain").addEventListener("click", () => { $("prompt").value = "请读取当前任务的实际指标，解释分数变化和数据处置，并说明哪些问题仍无法核实。"; $("prompt").focus(); });
+$("suggest-run").addEventListener("click", () => { $("prompt").value = "用所选方案清洗 MovieLens 1M，比较清洗前后的五维质量分，说明处理了哪些问题、还有什么局限。"; $("prompt").focus(); });
+$("suggest-explain").addEventListener("click", () => { $("prompt").value = "解释这次清洗结果：分数为什么变化，各表隔离和去重的数量，还有什么局限。"; $("prompt").focus(); });
 $("new-session").addEventListener("click", () => document.body.classList.contains("is-start") && !state.sending ? $("prompt").focus() : newSession().catch(error => notice(error.message)));
 $("refresh").addEventListener("click", () => { state.qualityTask = null; refreshTasks(false); loadMessages().catch(error => notice(error.message)); });
 $("task-select").addEventListener("change", () => { state.task = $("task-select").value || null; state.epoch++; resetResult(true); if (state.task) loadTask(false).catch(error => notice(error.message)); });
@@ -576,7 +576,7 @@ async function loadRecent() {
     items.push(...page.items.filter(item => item.message_count || item.task_count)); if (!page.has_more) break;
   }
   $("recent-sessions").replaceChildren(...items.slice(0, 7).map(item => {
-    const button = node("button", words.plain(item.preview || item.title).trim().split("\n")[0] || "没有标题的对话"); button.type = "button";
+    const button = node("button", words.plain(item.preview || item.title).trim().split("\n")[0] || "未命名对话"); button.type = "button";
     button.dataset.sessionId = item.session_id; button.setAttribute("aria-current", String(item.session_id === state.session));
     button.addEventListener("click", () => openSession(item.session_id).catch(error => notice(error.message)));
     return button;
@@ -584,7 +584,7 @@ async function loadRecent() {
   $("recent-title").classList.toggle("hidden", !items.length);
 }
 function updateModelState(status) {
-  $("model-state").textContent = status.model_configured ? "由 " + (status.model_name || status.backup_model_name || "已配置的模型") + " 回答" : "还没有配置模型";
+  $("model-state").textContent = status.model_configured ? "由 " + (status.model_name || status.backup_model_name || "已配置的模型") + " 回答" : "未配置模型";
 }
 (async () => {
   sending(true, "正在准备…");

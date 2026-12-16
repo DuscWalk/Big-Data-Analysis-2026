@@ -29,13 +29,13 @@
   const phases = {
     "analysis.features": "整理训练期的观影记录",
     "analysis.classification": "训练并挑选参数",
-    "analysis.test": "用测试集打分",
+    "analysis.test": "在测试集上评估",
     "analysis.clustering": "给用户分群",
     "analysis.reduction": "压缩画像",
     "analysis.publish": "整理结果",
     "verify-source": "核对清洗数据",
     "build-features": "整理训练期的观影记录",
-    "fit-and-evaluate": "训练并打分",
+    "fit-and-evaluate": "训练并评估",
     "publish-analysis": "整理结果",
     published: "完成",
   };
@@ -79,7 +79,7 @@
   function populateMethods(task, selected = "") {
     $("analysis-kind").value = task;
     $("analysis-method").replaceChildren(
-      new Option("两种都试，自动对比", ""),
+      new Option("两种都用", ""),
       ...taskAlgorithms[task].map(
         (algorithm) => new Option(names[algorithm], algorithm),
       ),
@@ -91,13 +91,13 @@
     const chosen = selection(),
       prefix =
         chosen.algorithms.length === 2
-          ? "请对比 " + chosen.algorithms.map((a) => names[a]).join(" 和 ")
-          : "请用 " + names[chosen.algorithms[0]];
+          ? "对比 " + chosen.algorithms.map((a) => names[a]).join(" 和 ")
+          : "用 " + names[chosen.algorithms[0]];
     const examples = {
-      classification: "预测用户 670 会不会给《The American President》（电影 11）打高分，并说明结果。",
-      clustering: "看看用户 670、671 属于哪一群，各自爱看什么。",
+      classification: "预测用户 670 会不会给《The American President》（电影 11）打高分。",
+      clustering: "用户 670、671 属于哪一群，这些群爱看什么类型。",
       reduction:
-        "把用户画像降到 2 维，展示前 30 名用户的分布，并评价保留了多少信息。",
+        "把用户画像降到 2 维，展示前 30 名用户的分布和方差保留率。",
     };
     $("prompt").value = (prefix + "，" + examples[chosen.task_type]).replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, "$1");
   }
@@ -115,16 +115,16 @@
     );
     $("analysis-compare").classList.toggle("hidden", automatic || comparison);
     $("analysis-auto-note").textContent = automatic
-      ? "会用" + taskAlgorithms[$("analysis-kind").value].map((a) => names[a]).join("和") + "各算一遍再对比"
+      ? "使用" + taskAlgorithms[$("analysis-kind").value].map((a) => names[a]).join("和") + "，并对比结果"
       : "";
     $("analysis-compare").setAttribute("aria-pressed", String(comparison));
     $("prompt").placeholder = attachment
       ? {
           classification: "例如：用户 670 会不会喜欢《The American President》",
           clustering: "例如：用户 670、671 属于哪一群",
-          reduction: "例如：降到 2 维，看看用户怎么分布",
+          reduction: "例如：降到 2 维，展示用户分布",
         }[$("analysis-kind").value]
-      : "问一个问题，或者点一张海报开始";
+      : "输入问题";
     document.querySelectorAll(".poster").forEach((poster) =>
       poster.setAttribute("aria-pressed", String(!!attachment && poster.dataset.kind === posters[$("analysis-kind").value])),
     );
@@ -175,18 +175,18 @@
     $("attached-name").textContent = label;
     $("attached-count").textContent =
       error.code === "DATA_VERSION_MISMATCH"
-        ? "几张表对不上，没法分析"
+        ? "三张表对不上，无法分析"
         : error.code === "DATA_MISSING"
-          ? "缺了一部分，没法分析"
-          : "这份数据用不了";
+          ? "数据不完整，无法分析"
+          : "数据不可用";
     document.querySelector(".governance-selection").classList.add("hidden");
     document.querySelector(".suggestions").classList.add("hidden");
-    $("prompt").placeholder = "换一份完整的清洗数据再继续";
+    $("prompt").placeholder = "请换一份完整的清洗数据";
     renderFailure();
     $("send").disabled = true;
   }
   function renderFailure() {
-    if (dataFailure) notice(dataFailure.message + "\n没有开始计算。移除这份数据，或换一份完整的再试。");
+    if (dataFailure) notice(dataFailure.message + "\n未开始计算，请移除或更换这份数据。");
   }
   async function attach(ref, label) {
     if (state.sending || uploading) return;
@@ -285,7 +285,7 @@
           encodeURIComponent(demoId) +
           "/download",
       );
-      if (!response.ok) throw new Error("示例暂时读不到，刷新后再试。");
+      if (!response.ok) throw new Error("示例读取失败，请刷新页面。");
       file = new File([await response.blob()], "missing-ratings.zip", {
         type: "application/zip",
       });
@@ -350,7 +350,7 @@
       ...sources.map((source) =>
         card(
           sourceLabel(source),
-          source.rows ? number(source.rows.ratings) + " 条评分，" + number(source.rows.users) + " 名用户，" + number(source.rows.movies) + " 部电影" : "可以直接拿来分析",
+          source.rows ? number(source.rows.ratings) + " 条评分，" + number(source.rows.users) + " 名用户，" + number(source.rows.movies) + " 部电影" : "",
           () => attach(source.dataset_ref, sourceLabel(source)),
           ["application/x-movielens-cleaned", JSON.stringify(source.dataset_ref)],
         ),
@@ -359,7 +359,7 @@
         card(demo.label, words.plain(demo.description), () => attachDemo(demo.demo_id), ["application/x-movielens-demo", demo.demo_id]),
       ),
     );
-    if (!sources.length) box.prepend(node("p", "还没有清洗好的数据。先清洗一次，或上传一份。", "note"));
+    if (!sources.length) box.prepend(node("p", "没有清洗好的数据。请先清洗，或上传 ZIP。", "note"));
   }
   let available = [];
   const sourceLabel = (source) => source.quality_evidence_kind === "archived_verification_summary" ? "云端清洗好的数据" : "清洗好的数据";
@@ -372,7 +372,7 @@
     if (!attachment) {
       if (!available.length) {
         $("agent-data-drop").open = true;
-        notice("这件事要用清洗好的数据。先点「清洗数据」跑一次，或在这里上传一份。");
+        notice("需要清洗好的数据。请先运行“清洗数据”，或在这里上传 ZIP。");
         return;
       }
       await attach(available[0].dataset_ref, sourceLabel(available[0]));
@@ -447,7 +447,7 @@
       chosen = selection();
     if (!chosen) return;
     state.inflight.add(session);
-    sending(true, "正在想…");
+    sending(true, "正在回答…");
     notice("");
     echo(content);
     let settled = false;
@@ -528,7 +528,7 @@
         return;
       }
       if (session === state.session)
-        throw new Error("这次没有得到结果，请再试一次。");
+        throw new Error("没有得到结果，请重试。");
     } catch (error) {
       if (session === state.session) notice(error.message);
     } finally {
@@ -664,7 +664,7 @@
     if (task.status !== "succeeded") {
       const kind = kindOf(task), active = ["queued", "running"].includes(task.status);
       resultKind(kind, active ? titles[kind] : undefined);
-      taskStatus(task.status, active ? phases[task.stage] || "马上开始" : "");
+      taskStatus(task.status, active ? phases[task.stage] || "" : "");
       const steps = node("ol", undefined, "attempts");
       for (const attempt of task.attempts || []) {
         const item = node("li");
@@ -673,8 +673,8 @@
         steps.append(item);
       }
       box.replaceChildren(
-        ...(active ? [] : [node("p", words.plain(task.error) || "还不能确认有没有算完。刷新看看，先别重复提交。", "notice")]),
-        ...(steps.children.length ? [steps] : [node("p", "在排队，马上开始。", "note")]),
+        ...(active ? [] : [node("p", words.plain(task.error) || "无法确认是否算完。请刷新查看，不要重复提交。", "notice")]),
+        ...(steps.children.length ? [steps] : [node("p", "前面的任务完成后自动开始。", "note")]),
       );
       return;
     }
@@ -707,7 +707,7 @@
     resultKind(shown[0] || kindOf(task), shown.length > 1 ? "分析结果" : undefined);
     taskStatus(
       output?.failures.length ? "failed" : "succeeded",
-      output?.failures.length ? (records.length ? "只得到一部分结果" : "这次没查到结果") : selected.length > 3 ? selected.length + " 种方法" : selected.map((algorithm) => names[algorithm]).join("、"),
+      output?.failures.length ? (records.length ? "部分结果" : "没有查到结果") : selected.length > 3 ? selected.length + " 种方法" : selected.map((algorithm) => names[algorithm]).join("、"),
     );
     const plots = new Map();
     box.replaceChildren(
@@ -717,13 +717,13 @@
       ...presentation.sections({ shown, report, selected, records, plots, kind: (algorithm) => posters[algorithmTask[algorithm]] }),
       downloads(task, session, output, records, selected),
     );
-    if (!selected.length && !output?.failures.length) box.prepend(node("p", "这次没有可以展示的结果。", "note"));
+    if (!selected.length && !output?.failures.length) box.prepend(node("p", "没有可展示的结果。", "note"));
     await Promise.all(
       [...plots].map(async ([algorithm, holder]) => {
         const record = records.find((r) => r.value.algorithm === algorithm),
           taskId = record?.arguments.task_id || task.task_id,
           evaluation = record?.value.evaluation || report.reduction[algorithm];
-        holder.append(node("p", "正在画图…", "note"));
+        holder.append(node("p", "正在加载分布图…", "note"));
         try {
           let first = null,
             items = [],
@@ -738,7 +738,7 @@
           }
           holder.replaceChildren(presentation.plotPanel({ ...first, items }, evaluation));
         } catch (error) {
-          if (current()) holder.replaceChildren(node("p", names[algorithm] + " 的图画不出来：" + words.plain(error.message), "notice"));
+          if (current()) holder.replaceChildren(node("p", names[algorithm] + " 分布图加载失败：" + words.plain(error.message), "notice"));
         }
       }),
     );
@@ -759,7 +759,7 @@
       }
       list.append(link);
     };
-    add("完整报告", "新窗口打开，可以打印", report);
+    add("完整报告", "新窗口打开，可打印", report);
     add("完整报告", "HTML", report + "?download=true", "分析报告.html");
     if (records.length) add("这次查询的结果", "JSON", base + "/messages/" + encodeURIComponent(output.messageId) + "/analysis-results.json", "查询结果.json");
     const titles = { "report.md": "文字报告", "report.json": "全部指标和参数", "users.jsonl": "每位用户的画像和分组", "pca.svg": "PCA 分布图", "svd.svg": "截断 SVD 分布图" };
@@ -843,11 +843,11 @@
       try {
         attach(JSON.parse(ref), "清洗好的数据");
       } catch {
-        notice("认不出这份数据。");
+        notice("无法识别这份数据。");
       }
     } else if (event.dataTransfer.files.length === 1)
       upload(event.dataTransfer.files[0]);
-    else notice("一次只能放一个 ZIP 文件。");
+    else notice("每次只能上传一个 ZIP 文件。");
   });
   window.analysisWorkbench = {
     start,

@@ -4,7 +4,7 @@
   const pct = n => Number.isFinite(n) ? `${(100 * n).toFixed(2)}%` : "—";
   const fixed = (n, digits) => Number.isFinite(n) ? n.toFixed(digits) : "—";
   const names = {standard: "标准调用", ptc: "PTC"};
-  const steps = ["模型提要求", "服务器计算", "结果送回", "写出结论"];
+  const steps = ["模型调用", "服务器计算", "结果发回", "模型结论"];
   const buttons = [...document.querySelectorAll("[data-case]")];
   const caseName = id => document.querySelector(`[data-case="${id}"]`).querySelector("strong").textContent;
   let archive = {}, current, task = "2.2", stage = 0, timer, selected;
@@ -84,18 +84,18 @@
   function totals() {
     const {standard, ptc} = current;
     const paired = standard && ptc;
-    const max = Math.max(...arms().map(tokens));
+    const max = Math.max(...arms().map(tokens)), less = paired && tokens(ptc) <= tokens(standard);
     $("headline").replaceChildren(
-      el("p", paired ? "PTC 少用了" : `${names[arms()[0].result.mode]}一共用了`),
-      el("strong", paired ? pct(saving(current)) : count(max)),
-      el("p", paired ? `的 Token，也就是 ${count(tokens(standard) - tokens(ptc))} 个` : "个 Token")
+      el("p", paired ? `PTC ${less ? "节省" : "多用"} Token` : `${names[arms()[0].result.mode]}共用`),
+      el("strong", paired ? pct(Math.abs(saving(current))) : count(max)),
+      el("p", paired ? `共 ${count(Math.abs(tokens(standard) - tokens(ptc)))} 个` : "Token")
     );
     $("bars").replaceChildren();
     for (const arm of arms()) {
       const replies = arm.trace.filter(e => e.event === "response").map(e => e.usage);
       const later = replies.slice(1).reduce((sum, u) => sum + u.prompt_tokens, 0);
-      const parts = [["first", "第一轮读的", replies[0].prompt_tokens], ["later", "之后每轮读的", later],
-        ["output", "模型写的", arm.result.usage.completion_tokens]];
+      const parts = [["first", "首轮输入", replies[0].prompt_tokens], ["later", "后续输入", later],
+        ["output", "输出", arm.result.usage.completion_tokens]];
       const line = el("div", undefined, `token-row ${arm.result.mode}`);
       const track = el("div", undefined, "token-track"), bar = el("div", undefined, "token-bar");
       bar.style.width = `${100 * tokens(arm) / max}%`;
@@ -112,7 +112,7 @@
       $("bars").append(line);
     }
     const keys = el("div", undefined, "keys");
-    for (const [kind, label] of [["first", "第一轮读的：题目和说明"], ["later", "之后读的：再加上送回来的结果"], ["output", "模型写的"]]) {
+    for (const [kind, label] of [["first", "首轮输入（题目和说明）"], ["later", "后续输入（含发回的结果）"], ["output", "输出"]]) {
       const key = el("span");
       key.append(el("i", undefined, kind), label);
       keys.append(key);
@@ -154,21 +154,21 @@
     for (const {arm, clips, marks, end} of tracks) {
       const mode = arm.result.mode, row = el("div", undefined, `track-row ${mode}`), track = el("div", undefined, "track");
       track.setAttribute("role", "img");
-      track.setAttribute("aria-label", `${names[mode]}时间线，共 ${end.toFixed(1)} 秒：${arm.result.requests} 次模型请求，${arm.result.business_calls} 次计算，送回 ${count(arm.result.returned_bytes)} 字节`);
+      track.setAttribute("aria-label", `${names[mode]}时间线，共 ${end.toFixed(1)} 秒：${arm.result.requests} 次模型请求，${arm.result.business_calls} 次计算，发回 ${count(arm.result.returned_bytes)} 字节`);
       for (const clip of clips) {
         const model = clip.kind === "model";
-        const node = el("div", model ? `模型第 ${clip.round} 轮，读 ${count(clip.usage.prompt_tokens)}` : "", `clip ${clip.kind}`);
+        const node = el("div", model ? `模型第 ${clip.round} 轮，输入 ${count(clip.usage.prompt_tokens)}` : "", `clip ${clip.kind}`);
         node.dataset.stage = clip.stage;
         if (model) Object.assign(node.dataset, {full: node.textContent, brief: `第 ${clip.round} 轮`});
         node.style.left = where(clip.from);
         node.style.width = where(clip.to - clip.from);
-        hint(node, model ? `模型第 ${clip.round} 轮\n${(clip.to - clip.from).toFixed(2)} 秒，读 ${count(clip.usage.prompt_tokens)}，写 ${count(clip.usage.completion_tokens)} Token`
+        hint(node, model ? `模型第 ${clip.round} 轮\n${(clip.to - clip.from).toFixed(2)} 秒，输入 ${count(clip.usage.prompt_tokens)}，输出 ${count(clip.usage.completion_tokens)} Token`
           : `计算${genre(clip.genre)}类\n${clip.seconds.toFixed(2)} 秒`);
         node.onclick = () => { stop(); step(clip.stage); };
         track.append(node);
       }
       for (const mark of marks) {
-        const node = el("div", `送回 ${mark.items} 份结果，${count(mark.bytes)} 字节`, "mark");
+        const node = el("div", `发回 ${mark.items} 份结果，${count(mark.bytes)} 字节`, "mark");
         Object.assign(node.dataset, {stage: 2, full: node.textContent, brief: `${count(mark.bytes)} 字节`});
         node.style.left = where(mark.at);
         track.append(node);
@@ -179,7 +179,7 @@
       row.append(el("span", names[mode]), track);
       box.append(row);
     }
-    box.append(el("p", "长条是模型在思考，下面的短线是服务器在计算。时间只测了一次，还包含网络等待，不能用来比快慢。", "note"));
+    box.append(el("p", "长条为模型，下方短线为服务器计算。时间只测了一次，含网络等待，不能用来比较速度。", "note"));
   }
 
   function lane(arm) {
@@ -189,7 +189,7 @@
     };
     box.append(el("h3", names[result.mode]));
     const responses = trace.filter(x => x.event === "response"), rejected = trace.filter(x => x.event === "rejected");
-    if (rejected.length) box.append(el("p", `有 ${rejected.length} 次要求不合格被退回，用掉的 Token 也算在内。`, "flag"));
+    if (rejected.length) box.append(el("p", `${rejected.length} 次调用因参数有误被退回，Token 已计入。`, "flag"));
     if (stage === 0) {
       const code = responses.flatMap(x => x.actions.map(action => action.function)).map(call => {
         if (call.name === "run_typescript") {
@@ -197,8 +197,7 @@
         }
         return `${call.name}(${call.arguments})`;
       });
-      box.append(big(count(result.interface_calls), ptc ? "次，交来一段程序" : "次单独的要求"),
-        el("p", ptc ? "循环写在程序里，由服务器照着跑。" : total > 1 ? "每种电影都单独要一次结果。" : "直接要这一类的结果。"));
+      box.append(big(count(result.interface_calls), "次调用"));
       if (ptc) box.append(el("pre", code.join("\n")));
       else {
         const list = el("ul", undefined, "chips");
@@ -207,19 +206,19 @@
       }
     } else if (stage === 1) {
       const runs = segments(arm).clips.filter(c => c.kind === "evaluation");
-      box.append(big(count(runs.length), "次计算"), el("p", "两种做法的计算量一样，PTC 省的不是这一步。"),
-        table(["电影类型", "第几秒开始", "用了几秒"], runs.map(c => [genre(c.genre), c.from.toFixed(1), c.seconds.toFixed(2)])));
+      box.append(big(count(runs.length), "次计算"), ...(arms().length === 2 ? [el("p", "两种做法的计算量相同。")] : []),
+        table(["电影类型", "开始（秒）", "用时（秒）"], runs.map(c => [genre(c.genre), c.from.toFixed(1), c.seconds.toFixed(2)])));
     } else if (stage === 2) {
       const returns = trace.filter(x => x.event === "return"), max = Math.max(...arms().map(a => a.result.returned_bytes)), bar = el("div", undefined, "volume");
       bar.style.width = `${100 * result.returned_bytes / max}%`;
       returns.forEach((e, i) => { const part = hint(el("i"), `第 ${i + 1} 份，${count(e.bytes)} 字节`); part.style.flex = `${e.bytes} 0 0`; bar.append(part); });
       const {candidates = [], audit = []} = current.reports[result.rows[0].genre];
-      box.append(big(count(result.returned_bytes), "字节"), bar, el("p", ptc ? `只有 ${total} 行摘要，完整结果留在服务器上。` :
-        `${returns.length} 份完整结果，每份都带着 ${candidates.length} 种方案的比较和 ${audit.length} 个人的抽查明细，模型要全部读完。`));
+      box.append(big(count(result.returned_bytes), "字节"), bar, el("p", ptc ? `${total} 行摘要，完整结果留在服务器。` :
+        `${returns.length} 份完整结果，每份含 ${candidates.length} 种方案的指标和 ${audit.length} 人的抽查明细。`));
     } else {
       const values = u => [u.prompt_tokens, u.completion_tokens, u.total_tokens].map(count);
-      box.append(big(count(tokens(arm)), "个 Token"), el("p", result.answer_errors.length ? `模型写的结论有 ${result.answer_errors.length} 处对不上。` : "模型写的结论和算出来的结果逐项一致。", result.answer_errors.length ? "flag" : undefined),
-        table(["", "读", "写", "合计"], [...responses.map(r => [`第 ${r.round} 轮`, ...values(r.usage)]), ["合计", ...values(result.usage)]]));
+      box.append(big(count(tokens(arm)), "Token"), el("p", result.answer_errors.length ? `模型结论有 ${result.answer_errors.length} 处与计算结果不一致。` : "模型结论与计算结果一致。", result.answer_errors.length ? "flag" : undefined),
+        table(["", "输入", "输出", "合计"], [...responses.map(r => [`第 ${r.round} 轮`, ...values(r.usage)]), ["合计", ...values(result.usage)]]));
     }
     return box;
   }
@@ -241,7 +240,7 @@
   }
   function records() {
     const {config} = arms()[0].request, item = current, name = caseName(task);
-    $("records").replaceChildren(`${arms().length === 2 ? "两边都" : ""}由 ${config.model} 回答，温度 ${config.temperature}，每轮最多写 ${count(config.max_tokens)} Token。`,
+    $("records").replaceChildren(`模型 ${config.model}，温度 ${config.temperature}，每轮输出上限 ${count(config.max_tokens)} Token。`,
       words.rawDownload("下载原始记录", `${name}-原始记录.json`, async () => item));
   }
 
@@ -249,7 +248,7 @@
     const height = 236, left = 44, right = 108, top = 12, bottom = 30;
     const x = i => left + i * (width - left - right) / (candidates.length - 1), y = v => top + (1 - v) * (height - top - bottom);
     const chart = svg("svg", {class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
-      "aria-label": `各种维数的表现：${candidates.map(c => `${c.d} 维保留差异 ${pct(c.variance)}，相近的人找回 ${pct(c.retention)}`).join("；")}`});
+      "aria-label": `各种维数的表现：${candidates.map(c => `${c.d} 维方差保留率 ${pct(c.variance)}，相近的人找回 ${pct(c.retention)}`).join("；")}`});
     const at = candidates.findIndex(c => c.d === chosen), slot = (width - left - right) / (candidates.length - 1);
     if (at >= 0) chart.append(svg("rect", {class: "chosen", x: x(at) - slot * .36, y: top, width: slot * .72, height: height - top - bottom, rx: 4}));
     for (const v of [0, .5, 1]) chart.append(svg("path", {class: "grid", d: `M${left} ${y(v)}H${width - right}`}), svg("text", {x: left - 8, y: y(v) + 5, "text-anchor": "end"}, `${v * 100}%`));
@@ -260,10 +259,10 @@
     }
     const last = candidates.at(-1), end = width - right + 12;
     chart.append(svg("text", {class: "label", x: left - 8, y: height - 8, "text-anchor": "end"}, "维数"),
-      svg("text", {class: "label", x: end, y: y(last.variance) + 3}, "保留的差异"), svg("text", {class: "label strong", x: end, y: Math.max(y(last.retention) + 8, y(last.variance) + 22)}, "找回相近的人"));
+      svg("text", {class: "label", x: end, y: y(last.variance) + 3}, "方差保留率"), svg("text", {class: "label strong", x: end, y: Math.max(y(last.retention) + 8, y(last.variance) + 22)}, "找回相近的人"));
     candidates.forEach((c, i) => {
       chart.append(svg("text", {class: c.d === chosen ? "strong" : "", x: x(i), y: height - 8, "text-anchor": "middle"}, c.d));
-      chart.append(hint(svg("rect", {class: "hit", x: x(i) - slot / 2, y: 0, width: slot, height}), `${c.d} 维${c.d === chosen ? "，选中" : ""}\n找回相近的人 ${pct(c.retention)}\n保留的差异 ${pct(c.variance)}\n还原误差 ${fixed(c.rmse, 4)}`));
+      chart.append(hint(svg("rect", {class: "hit", x: x(i) - slot / 2, y: 0, width: slot, height}), `${c.d} 维${c.d === chosen ? "，选中" : ""}\n找回相近的人 ${pct(c.retention)}\n方差保留率 ${pct(c.variance)}\n还原误差 ${fixed(c.rmse, 4)}`));
     });
     return chart;
   }
@@ -287,8 +286,8 @@
     const panel = $("drill"), pca = isPca();
     const {summary: r, candidates = [], clusters = [], audit = []} = current.reports[name];
     const heading = el("div", undefined, "drill-heading");
-    heading.append(el("h3", `${genre(name)}：${r.reason ? "没有算成" : pca ? `压到 ${r.d} 维` : `分成 ${r.k} 群`}`),
-      el("p", `用 ${count(r.fit)} 人学习，${count(r.validation)} 人挑方案，${count(r.test)} 人检验`, "note"));
+    heading.append(el("h3", `${genre(name)}：${r.reason ? "无结果" : pca ? `压到 ${r.d} 维` : `分成 ${r.k} 群`}`),
+      el("p", `训练 ${count(r.fit)} 人，验证 ${count(r.validation)} 人，测试 ${count(r.test)} 人`, "note"));
     panel.replaceChildren(heading);
     if (r.reason) panel.append(el("p", r.reason, "flag"));
     else {
@@ -301,24 +300,24 @@
       }
       const left = el("div"), right = el("div");
       if (pca) {
-        left.append(el("h4", "为什么是这个维数"), el("p", "两条线都过 80% 的最小维数胜出。", "note"), pcaChart(candidates, r.d, width),
-          detail("看具体数值", table(["维数", "保留的差异", "找回相近的人", "还原误差"], candidates.map(c => [c.d, pct(c.variance), pct(c.retention), fixed(c.rmse, 4)]))));
+        left.append(el("h4", "维数选择"), el("p", "取两条线都超过 80% 的最小维数。", "note"), pcaChart(candidates, r.d, width),
+          detail("具体数值", table(["维数", "方差保留率", "找回相近的人", "还原误差"], candidates.map(c => [c.d, pct(c.variance), pct(c.retention), fixed(c.rmse, 4)]))));
         const result = el("p", undefined, "big");
-        result.append(el("strong", pct(r.test_retention), "figure"), el("span", "的相近用户还找得回来"), badge(r.status, r.status === "通过"));
-        right.append(el("h4", "换一批人检验"), result, el("h4", `抽查 ${r.sampled} 人`), el("p", "每格是一个人，数字是 10 个相近的人里找回几个。", "note"), cells,
-          el("p", `少于 8 个的有 ${r.fallback} 人（红色），最少的一位只找回 ${r.worst_kept} 个。`));
+        result.append(el("strong", pct(r.test_retention), "figure"), el("span", "找回相近的人"), badge(r.status, r.status === "通过"));
+        right.append(el("h4", "测试结果"), result, el("h4", `抽查 ${r.sampled} 人`), el("p", "每格一人，数字为 10 个相近的人中找回的人数。", "note"), cells,
+          el("p", `${r.fallback} 人少于 8 个（红色），最少的找回 ${r.worst_kept} 个。`));
       } else {
-        left.append(el("h4", "为什么是这个群数"), el("p", "轮廓系数最高的分法胜出，越高说明分得越开。", "note"), kmeansChart(candidates, r.k, width));
+        left.append(el("h4", "群数选择"), el("p", "取轮廓系数最高的分法，系数越高分得越开。", "note"), kmeansChart(candidates, r.k, width));
         const list = el("ul", undefined, "clusters");
         for (const c of clusters) {
           const item = el("li"), bar = el("i");
           bar.style.width = `${100 * c.share}%`;
-          item.append(el("strong", `第 ${c.cluster + 1} 群`), el("span", `${count(c.count)} 人`), bar, el("p", `爱看${Object.keys(c.top3).map(genre).join("、")}`, "note"));
+          item.append(el("strong", `第 ${c.cluster + 1} 群`), el("span", `${count(c.count)} 人`), bar, el("p", `${Object.keys(c.top3).map(genre).join("、")}`, "note"));
           list.append(item);
         }
-        left.append(el("h4", "每群有多少人，爱看什么"), list);
-        right.append(el("h4", `抽查 ${r.sampled} 人`), el("p", "每格是一个人的轮廓系数，负数表示站在两群的边界上，不一定分错。", "note"), cells,
-          el("p", r.check ? `有 ${r.check} 人是负数（红色）。` : "没有人是负数。"));
+        left.append(el("h4", "各群人数和常看类型"), list);
+        right.append(el("h4", `抽查 ${r.sampled} 人`), el("p", "每格为一人的轮廓系数，负数表示离另一群更近。", "note"), cells,
+          el("p", r.check ? `${r.check} 人为负数（红色）。` : "没有负数。"));
       }
       const split = el("div", undefined, "split"); split.append(left, right); panel.append(split);
     }
@@ -333,22 +332,22 @@
     $("verdict").replaceChildren();
     if (arms().length === 2) {
       const matched = list.filter(r => current.standard.result.reports[r.genre] === current.ptc.result.reports[r.genre]).length;
-      $("verdict").append(badge(matched === list.length ? "两种做法算出的结果完全一致" : `有 ${list.length - matched} 类的结果不一致`, matched === list.length));
+      $("verdict").append(badge(matched === list.length ? "两种做法的计算结果一致" : `${list.length - matched} 类的计算结果不一致`, matched === list.length));
     }
     const accurate = arms().filter(a => !a.result.answer_errors.length).length;
-    $("verdict").append(badge(accurate === arms().length ? "模型写的结论全部核对无误" : `有 ${arms().length - accurate} 份结论对不上`, accurate === arms().length));
+    $("verdict").append(badge(accurate === arms().length ? "模型结论与计算结果一致" : `${arms().length - accurate} 份模型结论与计算结果不一致`, accurate === arms().length));
     if (pca) {
       const passed = list.filter(r => r.status === "通过").length;
-      $("verdict").append(badge(`${list.length} 类里有 ${passed} 类达标`, passed === list.length));
+      $("verdict").append(badge(`${list.length} 类中 ${passed} 类达标`, passed === list.length));
     }
-    const fields = pca ? ["压到几维", "省了多少", "找回相近的人", "还原误差", "找回太少的人", "结论"] : ["分成几群", "挑选时轮廓系数", "检验时轮廓系数", "到群中心的距离", "站在边界的人", "最低轮廓系数"];
+    const fields = pca ? ["维数", "压缩率", "找回相近的人", "还原误差", "找回不足 8 个的人", "结论"] : ["群数", "验证轮廓系数", "测试轮廓系数", "到群中心的距离", "负系数人数", "最低轮廓系数"];
     const body = list.map(r => {
       const values = pca ? [r.d ?? "—", pct(r.compression), pct(r.test_retention), fixed(r.test_rmse, 4), r.reason ? "—" : `${r.fallback} / ${r.sampled}`, badge(r.status, r.status === "通过")]
         : [r.k ?? "—", fixed(r.validation_silhouette, 4), fixed(r.test_silhouette, 4), fixed(r.test_msd, 4), r.reason ? "—" : `${r.check} / ${r.sampled}`, fixed(r.worst_silhouette, 4)];
       const pick = button(genre(r.genre), () => drill(r.genre, true)); pick.dataset.genre = r.genre;
       return [pick, count(r.test), ...values];
     });
-    $("table").replaceChildren(table(["电影类型", "检验人数", ...fields], body));
+    $("table").replaceChildren(table(["电影类型", "测试人数", ...fields], body));
     for (const tr of $("table").querySelectorAll("tbody tr")) tr.onclick = event => { if (event.target.tagName !== "BUTTON") tr.querySelector("button").click(); };
     drill((list.find(r => r.status === "需复核") || list[0]).genre, false);
   }
@@ -359,8 +358,8 @@
     const historical = current === archive[id];
     buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.case === id)));
     $("all").hidden = !historical;
-    $("source").textContent = historical ? "历史记录" : "刚跑的，已完成";
-    $("notice").textContent = historical ? "这是第 35 组的正式实验记录，看它不会调用模型。" : "";
+    $("source").textContent = historical ? "历史记录" : "本次运行，已完成";
+    $("notice").textContent = historical ? "第 35 组的正式实验记录。" : "";
     $("lab").hidden = false;
     totals();
     timeline();
@@ -390,8 +389,8 @@
       return [button(caseName(id), () => { b.click(); $("cases").scrollIntoView({block: "center"}); }), pair, count(tokens(item.standard)), count(tokens(item.ptc)), el("span", pct(saving(item)), "saving")];
     });
     values.push(["合计", "", count(base), count(ptc), el("span", pct(1 - ptc / base), "saving")]);
-    $("overview").replaceChildren(table(["题目", "", el("span", "标准调用", "th-key standard"), el("span", "PTC", "th-key ptc"), "PTC 省了"], values),
-      el("p", "数字是总 Token。合计是先加起来再算比例。每种情况只跑了一次。", "note"));
+    $("overview").replaceChildren(table(["题目", "", el("span", "标准调用", "th-key standard"), el("span", "PTC", "th-key ptc"), "PTC 节省"], values),
+      el("p", "单位 Token。每种情况只运行了一次。", "note"));
   }
   function download() {
     const keys = [...new Set(rows().flatMap(Object.keys))];

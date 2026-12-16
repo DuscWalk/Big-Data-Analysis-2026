@@ -9,8 +9,8 @@
   const colorOf = (group) => (group < 0 ? noiseColor : colors[group % colors.length]);
   const groupName = words.group;
   const parameterNames = {
-    max_depth: "最大深度", min_samples_leaf: "每片叶子最少样本", C: "惩罚强度", n_clusters: "分成几群", n_init: "重复尝试次数",
-    eps: "邻域半径", min_samples: "成群最少邻居", n_components: "压缩到几维",
+    max_depth: "最大深度", min_samples_leaf: "每片叶子最少样本", C: "惩罚强度", n_clusters: "群数", n_init: "重复次数",
+    eps: "邻域半径", min_samples: "成群最少邻居", n_components: "维数",
   };
   function section(title, ...children) {
     const box = node("section");
@@ -52,7 +52,7 @@
   const missing = (records) => {
     const seen = new Map();
     for (const record of records) for (const item of record.value.unavailable || []) seen.set(item.user_id, item.status);
-    return [...seen].map(([user, status]) => node("p", "用户 " + user + (status === "history_insufficient" ? " 训练期的评分太少，给不出结果。" : " 不在数据里。"), "notice"));
+    return [...seen].map(([user, status]) => node("p", "用户 " + user + (status === "history_insufficient" ? " 训练期的评分太少，没有结果。" : " 不在数据里。"), "notice"));
   };
 
   function predict({ report, selected, records }) {
@@ -68,7 +68,7 @@
         const card = node("div", undefined, "verdict");
         card.dataset.liked = String(!!value.prediction); card.dataset.algorithm = value.algorithm;
         card.append(
-          node("span", names[value.algorithm] + (/[A-Z]$/.test(names[value.algorithm]) ? " " : "") + "认为"),
+          node("span", names[value.algorithm] + (/[A-Z]$/.test(names[value.algorithm]) ? " " : "") + "预测"),
           node("strong", value.prediction ? "会打高分" : "不会打高分"),
           node("span", value.score_kind === "decision_score" ? "决策分数 " + (value.score >= 0 ? "+" : "−") + figure(Math.abs(value.score)) + "，大于 0 偏向高分" : "打高分的概率 " + percent(value.score)),
         );
@@ -76,17 +76,17 @@
       }
       out.push(section("用户 " + first.user_id + " 看了" + words.film(first.movie_id) + "，会打 4 分以上吗？", box,
         first.history_insufficient && node("p", "这位用户训练期的评分太少，预测不太可靠。", "notice"),
-        node("p", "参考了这位用户之前的 " + number(first.training_events) + " 条评分。概率没有校准过，决策分数也不是概率，只适合看倾向。", "note")));
+        node("p", "依据这位用户此前的 " + number(first.training_events) + " 条评分。概率未校准，决策分数不是概率。", "note")));
     }
-    if (!questions.size && !records.length) out.push(node("p", "模型已经训练好。想知道某位用户会不会喜欢某部电影，直接在对话里问。", "note"));
+    if (!questions.size && !records.length) out.push(node("p", "要查单个预测，请在对话里写明用户编号和电影编号。", "note"));
     if (!entries.length) return out;
     const of = (get) => (item) => (item.test?.status === "not_evaluable" || !item.test ? "—" : percent(get(item.test)));
-    out.push(section("猜得准不准", measures(entries, [
-      ["猜对的比例", of((m) => m.accuracy)], ["说会打高分时，真的打了", of((m) => m.precision)], ["打了高分的，被猜中", of((m) => m.recall)],
-      ["综合得分 F1", of((m) => m.f1)], ["区分能力 AUC", of((m) => m.roc_auc)],
-    ]), node("p", "用训练时没见过的 " + number(entries[0][1].test?.rows) + " 条评分测的。", "note")));
-    out.push(fold("验证集上的成绩", measures(entries, [
-      ["猜对的比例", (item) => percent(item.validation?.accuracy)], ["综合得分 F1", (item) => percent(item.validation?.f1)], ["区分能力 AUC", (item) => percent(item.validation?.roc_auc)],
+    out.push(section("测试集成绩", measures(entries, [
+      ["准确率", of((m) => m.accuracy)], ["精确率", of((m) => m.precision)], ["召回率", of((m) => m.recall)],
+      ["F1", of((m) => m.f1)], ["AUC", of((m) => m.roc_auc)],
+    ]), node("p", "高分指 4 分以上。测试集共 " + number(entries[0][1].test?.rows) + " 条评分。", "note")));
+    out.push(fold("验证集成绩", measures(entries, [
+      ["准确率", (item) => percent(item.validation?.accuracy)], ["F1", (item) => percent(item.validation?.f1)], ["AUC", (item) => percent(item.validation?.roc_auc)],
     ])));
     return out;
   }
@@ -98,13 +98,13 @@
       bar.style.width = (group.users / most) * 100 + "%"; bar.style.background = colorOf(group.noise ? -1 : group.cluster);
       text.append("爱看", node("strong", group.top_genres.map((v) => words.genre(v.genre)).join("、")), "，平均看过 " + figure(group.mean_history, 0) + " 部");
       row.append(node("h4", groupName(group.noise ? -1 : group.cluster)), node("span", number(group.users) + " 人"), bar, text);
-      if (group.representative_movies?.length) row.append(node("p", "这几类里最热门的：" + group.representative_movies.map((movie) => movie.title).join("，"), "note"));
+      if (group.representative_movies?.length) row.append(node("p", "代表电影：" + group.representative_movies.map((movie) => movie.title).join("，"), "note"));
       list.append(row);
     }
     return list;
   }
   const clusterRows = [
-    ["分成几群", (item) => figure(item.metrics.clusters)], ["没归进群的人", (item) => percent(item.metrics.noise_fraction)],
+    ["群数", (item) => figure(item.metrics.clusters)], ["未归群比例", (item) => percent(item.metrics.noise_fraction)],
     ["轮廓系数（越大越好）", (item) => figure(item.metrics.silhouette)], ["DB 指数（越小越好）", (item) => figure(item.metrics.davies_bouldin)],
     ["CH 指数（越大越好）", (item) => figure(item.metrics.calinski_harabasz, 1)],
   ];
@@ -116,8 +116,8 @@
       const row = rows.get(genre) || {}; row[kind === "genre_fraction" ? "share" : "mean"] = item.profile[index]; rows.set(genre, row);
     });
     const shown = [...rows].filter(([, row]) => row.share > 0).sort((a, b) => b[1].share - a[1].share);
-    return fold("用户 " + item.user_id + " 的口味", table(["类型", "看过的占比", "平均打分"], shown.map(([genre, row]) => [words.genre(genre), percent(row.share), figure(row.mean, 1)])),
-      node("p", "来自训练期的 " + number(item.training_events) + " 条评分。一部电影可能属于几个类型，占比加起来会超过 100%。", "note"));
+    return fold("用户 " + item.user_id + " 的特征", table(["类型", "观看占比", "平均评分"], shown.map(([genre, row]) => [words.genre(genre), percent(row.share), figure(row.mean, 1)])),
+      node("p", "依据训练期 " + number(item.training_events) + " 条评分。一部电影可属多个类型，占比之和会超过 100%。", "note"));
   }
   function cluster({ report, selected, records }) {
     const entries = selected.map((algorithm) => [algorithm, report.clustering[algorithm]]), out = [...missing(records)], users = new Map(), profiles = new Map();
@@ -125,10 +125,10 @@
       users.set(item.user_id, { ...users.get(item.user_id), [value.algorithm]: item });
       if (item.profile && value.profiles) profiles.set(item.user_id, taste(item, value.profiles.features));
     }
-    if (users.size) out.push(section("问到的用户在哪一群", table(["用户", ...selected.map((algorithm) => names[algorithm])],
+    if (users.size) out.push(section("所查用户的分群", table(["用户", ...selected.map((algorithm) => names[algorithm])],
       [...users].map(([user, found]) => [user, ...selected.map((algorithm) => (found[algorithm] ? groupName(found[algorithm].noise ? -1 : found[algorithm].cluster) : "—"))])), ...profiles.values()));
-    for (const [algorithm, item] of entries) out.push(section(names[algorithm] + " 分出的 " + item.metrics.clusters + " 群", groupList(item)));
-    if (entries.length) out.push(section("分得好不好", measures(entries, clusterRows), node("p", "没归进群的人不参与后三项打分。指标只说明数学上分得开不开，不能证明真有这样的人群。", "note")));
+    for (const [algorithm, item] of entries) out.push(section(names[algorithm] + "：" + item.metrics.clusters + " 群", groupList(item)));
+    if (entries.length) out.push(section("分群指标", measures(entries, clusterRows), node("p", "未归群的用户不计入后三项。", "note")));
     return out;
   }
 
@@ -136,19 +136,19 @@
     const out = [...missing(records)], entries = selected.map((algorithm) => [algorithm, records.find((r) => r.value.algorithm === algorithm)?.value.evaluation || report.reduction[algorithm]]);
     if (!entries.length) return out;
     const first = entries[0][1], lead = node("div", undefined, "kept");
-    const line = node("p"); line.append(node("strong", first.original_dimensions + " → " + first.dimensions, "figure"), node("span", "每位用户从 " + first.original_dimensions + " 个特征压到 " + first.dimensions + " 个"));
+    const line = node("p"); line.append(node("strong", first.original_dimensions + " → " + first.dimensions, "figure"), node("span", "每位用户的特征数"));
     lead.append(line); out.push(lead);
     for (const [algorithm] of entries) { const holder = node("section", undefined, "plot-holder"); plots.set(algorithm, holder); out.push(holder); }
-    out.push(section("压缩之后还剩多少", measures(entries, [
-      ["保留的差异", (item) => percent(item.information_retained)], ["还原误差（越小越好）", (item) => figure(item.reconstruction_mse)],
-    ]), node("p", "“差异”指用户之间特征的变化幅度，不等于业务信息。", "note")));
+    out.push(section("压缩效果", measures(entries, [
+      ["方差保留率", (item) => percent(item.information_retained)], ["还原误差（越小越好）", (item) => figure(item.reconstruction_mse)],
+    ])));
     const rows = [];
     for (const [algorithm, item] of entries) for (const [method, after] of Object.entries(item.clustering || {})) {
       const before = report.clustering[method];
       if (before && !rows.length) rows.push(["压缩前", figure(before.metrics.clusters), percent(before.metrics.noise_fraction), figure(before.metrics.silhouette), "—"]);
       rows.push([names[algorithm] + " 压缩后", figure(after.metrics.clusters), percent(after.metrics.noise_fraction), figure(after.metrics.silhouette), figure(after.adjusted_rand_vs_original)]);
     }
-    if (rows.length) out.push(section("压缩后分群变了吗", table(["", "群数", "没归进群", "轮廓系数", "和原来一致的程度"], rows), node("p", "一致程度最高是 1，越接近 0 说明分群变化越大。", "note")));
+    if (rows.length) out.push(section("压缩前后的分群", table(["", "群数", "未归群比例", "轮廓系数", "一致程度"], rows), node("p", "一致程度最高为 1，越低说明分群变化越大。", "note")));
     return out;
   }
 
@@ -165,10 +165,10 @@
     });
     return [
       ...shown.flatMap((k) => ({ predict, cluster, reduce })[k]({ ...view, selected: selected.filter((a) => kind(a) === k), records: records.filter((r) => kind(r.value.algorithm) === k) })),
-      fold("用了哪些数据", node("p", "训练集 " + number(report.splits.train) + " 条（到 " + day(report.time_boundaries.train_end) + "），验证集 " + number(report.splits.validation) + " 条（到 " + day(report.time_boundaries.validation_end) + "），测试集 " + number(report.splits.test) + " 条。"),
-        people && node("p", "只算训练期评分满 " + report.profiles.min_history + " 条的用户，共 " + number(report.profiles.eligible_users) + " 人；另有 " + number(report.profiles.excluded_users) + " 人评分太少，没有算进来。")),
+      fold("数据范围", node("p", "训练集 " + number(report.splits.train) + " 条（到 " + day(report.time_boundaries.train_end) + "），验证集 " + number(report.splits.validation) + " 条（到 " + day(report.time_boundaries.validation_end) + "），测试集 " + number(report.splits.test) + " 条。"),
+        people && node("p", "只计算训练期评分满 " + report.profiles.min_history + " 条的用户，共 " + number(report.profiles.eligible_users) + " 人；不足的 " + number(report.profiles.excluded_users) + " 人未计入。")),
       settings.length ? fold("参数和用时", ...settings) : null,
-      limits.children.length ? fold("这些结果说明不了的", limits) : null,
+      limits.children.length ? fold("未验证内容和局限", limits) : null,
     ].filter(Boolean);
   }
 
@@ -191,7 +191,7 @@
       shape("text", { x, y: bottom + 20, "text-anchor": i === 4 ? "end" : "middle", class: "plot-tick" }, (x0 + (i / 4) * dx).toFixed(1));
       shape("text", { x: left - 8, y: y + 5, "text-anchor": "end", class: "plot-tick" }, (y0 + (i / 4) * dy).toFixed(1));
     }
-    shape("text", { x: (left + right) / 2, y: 392, "text-anchor": "middle", class: "plot-tick" }, "横向是第 1 个新特征，纵向是第 2 个");
+    shape("text", { x: (left + right) / 2, y: 392, "text-anchor": "middle", class: "plot-tick" }, "横轴：第 1 维，纵轴：第 2 维");
     for (const tick of svg.querySelectorAll("text")) if (tick.textContent === "-0.0") tick.textContent = "0.0";
     const many = items.length > 1000;
     for (const item of items) {
@@ -205,10 +205,10 @@
   }
   function plotPanel(data, evaluation) {
     const box = node("figure", undefined, "plot"), heading = node("div", undefined, "section-heading"), switcher = node("div", undefined, "segments"), chart = node("div"), legend = node("div", undefined, "legend");
-    switcher.setAttribute("role", "group"); switcher.setAttribute("aria-label", "按什么上色");
+    switcher.setAttribute("role", "group"); switcher.setAttribute("aria-label", "上色方式");
     function paint(mode) {
       for (const button of switcher.children) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
-      chart.replaceChildren(data.items.length ? scatter(data.items, data.algorithm, mode) : node("p", "没有可以画的用户。", "note"));
+      chart.replaceChildren(data.items.length ? scatter(data.items, data.algorithm, mode) : node("p", "没有可显示的用户。", "note"));
       const counts = new Map();
       for (const item of data.items) { const group = Object.values(mode === "original" ? item.original_clusters : item.reduced_clusters)[0]; counts.set(group, (counts.get(group) || 0) + 1); }
       legend.replaceChildren(...[...counts].sort((a, b) => a[0] - b[0]).map(([group, count]) => {
@@ -219,18 +219,18 @@
     for (const [mode, text] of [["original", "压缩前的群"], ["reduced", "压缩后的群"]]) {
       const button = node("button", text); button.type = "button"; button.dataset.mode = mode; button.addEventListener("click", () => paint(mode)); switcher.append(button);
     }
-    heading.append(node("h3", names[data.algorithm] + "，保留 " + percent(evaluation.information_retained)), switcher);
+    heading.append(node("h3", names[data.algorithm] + "，方差保留率 " + percent(evaluation.information_retained)), switcher);
     box.append(heading, chart, legend, lookup(data.items)); paint("original");
     return box;
   }
   function lookup(items) {
-    const input = node("input"), result = node("p", undefined, "note"), label = node("label", "找一位用户", "field lookup");
-    input.type = "search"; input.inputMode = "numeric"; input.placeholder = "输入用户编号"; label.append(input);
+    const input = node("input"), result = node("p", undefined, "note"), label = node("label", "用户编号", "field lookup");
+    input.type = "search"; input.inputMode = "numeric"; input.placeholder = "例如 670"; label.append(input);
     input.addEventListener("input", () => {
       const wanted = input.value.trim(), item = items.find((v) => String(v.user_id) === wanted);
       result.textContent = !wanted ? "" : item ? "坐标 " + item.coordinates.map((v) => figure(v)).join("，") + "；压缩前" + groupName(Object.values(item.original_clusters)[0]) + "，压缩后" + groupName(Object.values(item.reduced_clusters)[0]) + "。" : "图里没有这位用户。";
     });
-    return fold("查某位用户的坐标", label, result);
+    return fold("查询用户坐标", label, result);
   }
   window.analysisPresentation = { sections, plotPanel };
 })();

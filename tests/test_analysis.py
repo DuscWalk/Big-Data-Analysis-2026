@@ -236,7 +236,7 @@ class AnalysisWorkflowTests(unittest.TestCase):
             self.assertIn('inline; filename="movielens-report-', document.headers["content-disposition"])
             self.assertIn("data:image/svg+xml;base64,", document.text)
             self.assertIn("决策树", document.text)
-            self.assertIn("代表性电影", document.text)
+            self.assertIn("代表电影", document.text)
             self.assertIn("未验证内容", document.text)
             self.assertNotIn(str(self.root), document.text)
             self.assertIn('.html"', client.get(html_route + "?download=true").headers["content-disposition"])

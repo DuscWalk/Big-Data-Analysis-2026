@@ -60,11 +60,11 @@ def live_state(folder):
     elif requests > len(replies):
         phase = f'等待第 {requests} 轮模型响应'
     elif trace[-1]['event'] == 'rejected':
-        phase = '工具参数未通过校验'
+        phase = '调用参数有误，已退回'
     elif replies and not replies[-1]['actions']:
         phase = '核对模型回答'
     else:
-        phase = '执行工具并回传结果'
+        phase = '服务器计算中'
     return {
         'phase': phase, 'request': requests, 'evaluate': len(evaluations),
         'genres': [e['genre'] for e in evaluations],
@@ -175,21 +175,21 @@ def install_harness(app, web, preferences=None):
     @app.post('/api/v1/harness/runs', status_code=202)
     def submit(body: RunRequest):
         if missing():
-            raise HTTPException(403, '这里还不能现场跑，请先配好数据和模型服务。')
+            raise HTTPException(403, '不能现场运行，请先配置数据和模型服务。')
         if standalone and not secrets.compare_digest(code.encode(), body.code.get_secret_value().encode()):
             raise HTTPException(403, '演示授权码不正确。')
         with lock:
             if body.ticket in jobs:
                 _, case, mode, *_ = jobs[body.ticket]
                 if (case, mode) != (body.case, body.mode):
-                    raise HTTPException(409, '这次提交已经用于另一道题，请刷新页面再试。')
+                    raise HTTPException(409, '这次提交已用于另一道题，请刷新页面后重试。')
                 return {'accepted': True}
             if any(not job[-1].done() for job in jobs.values()):
-                raise HTTPException(409, '已经有一次在跑了，等它结束再开始。')
+                raise HTTPException(409, '已有一次运行，请等它结束后再开始。')
             # Every run costs money, so a page left open cannot start them without end.
             limit, since = (4, 0) if standalone else (20, time.time() - 86400)
             if sum(started > since for started, *_ in jobs.values()) >= limit:
-                raise HTTPException(429, f'已经跑了 {limit} 次，先到这里。' if standalone else f'24 小时内已经跑了 {limit} 次，晚点再来。')
+                raise HTTPException(429, f'最多运行 {limit} 次，次数已用完。' if standalone else f'24 小时内最多运行 {limit} 次，次数已用完。')
             run = Path(mkdtemp(prefix='demo-', dir=root))
             (run / 'input').mkdir()
             for name in ('split.json', 'profiles.npz'):
@@ -205,7 +205,7 @@ def install_harness(app, web, preferences=None):
         with lock:
             job = jobs.get(x_harness_ticket)
         if not job:
-            raise HTTPException(404, '找不到这次运行，可能是服务重启过。')
+            raise HTTPException(404, '找不到这次运行，服务可能重启过。')
         _, case, mode, modes, run, future = job
         state = {'case': case, 'mode': mode}
         if future.done() and future.exception() is None:

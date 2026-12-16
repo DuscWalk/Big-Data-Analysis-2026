@@ -18,7 +18,7 @@
     const select = $("governance-select"), current = selected();
     const standard = schemes.find(item => item.ref.version === defaultState?.ref.version);
     select.replaceChildren(new Option(standard ? title(standard) + (standard.name.includes("默认") ? "" : "（默认）") : "正在读取", ""), ...schemes.filter(item => item !== standard || item === current).map(item => new Option(title(item), item.ref.version)));
-    if (state.configurationRef && !current) select.append(new Option("方案用不了，请重新选", state.configurationRef.version));
+    if (state.configurationRef && !current) select.append(new Option("方案不可用，请重新选择", state.configurationRef.version));
     select.value = state.configurationRef?.version || "";
     select.disabled = !defaultState;
     $("governance-selection-note").textContent = current
@@ -51,8 +51,6 @@
     const saved = $("governance-saved"), previous = saved.value;
     saved.replaceChildren(...schemes.map(item => new Option(title(item) + (item.ref.version === defaultState.ref.version && !item.name.includes("默认") ? "（默认）" : ""), item.ref.version)));
     if (schemes.some(item => item.ref.version === previous)) saved.value = previous;
-    const standard = schemes.find(item => item.ref.version === defaultState.ref.version);
-    $("governance-default-caption").textContent = standard ? "现在默认用“" + title(standard) + "”。" : "";
   }
   function locks() {
     $("governance-reference").disabled = $("governance-reference-linked").checked;
@@ -119,12 +117,12 @@
       await refresh();
       if (current !== generation) return;
       fill(item);
-      feedback(makeDefault ? "已设为默认，之后的清洗都用它。" : "已保存并选用，下次清洗时生效。", "success");
+      feedback(makeDefault ? "已设为默认。" : "已保存并选用。", "success");
     } catch (error) {
       if (current !== generation) return;
       if (item) {
         fill(item);
-        feedback((makeDefault ? "已保存并设为默认" : "已保存方案") + "，但列表刷新失败。可关闭后重新打开查看。", "error");
+        feedback((makeDefault ? "已保存并设为默认" : "已保存方案") + "，但列表刷新失败，请关闭后重新打开。", "error");
       } else feedback("未保存：" + error.message, "error");
       // Refresh only the revision/list; preserve the user's draft on conflict.
       if (error.status === 409) await refresh().catch(() => {});
@@ -135,7 +133,7 @@
   dialog.addEventListener("close", () => { generation++; });
   form.addEventListener("submit", event => { event.preventDefault(); save(false); });
   $("governance-set-default").addEventListener("click", () => save(true));
-  $("governance-saved").addEventListener("change", () => { const item = schemes.find(value => value.ref.version === $("governance-saved").value); if (item) { fill(item); feedback("已载入，可修改后保存或直接设为默认。"); } });
+  $("governance-saved").addEventListener("change", () => { const item = schemes.find(value => value.ref.version === $("governance-saved").value); if (item) { fill(item); feedback(""); } });
   for (const id of ["governance-reference-linked", "governance-equal-weights", "governance-max"]) $(id).addEventListener("input", locks);
   $("governance-select").addEventListener("change", () => selectScheme(schemes.find(item => item.ref.version === $("governance-select").value)?.ref));
   document.addEventListener("movielens-session", renderSelection);
