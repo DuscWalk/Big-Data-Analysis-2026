@@ -52,6 +52,7 @@ jobs:
           node --check src/movielens_agent/web/words.js
           node --check src/movielens_agent/web/harness.js
           node --check src/movielens_agent/web/harness-cloud.js
+          node --check src/movielens_agent/harness/ptc_runner.cjs
           bash -n scripts/harness/serve-cloud.sh
           bash -n scripts/harness/stage-cloud.sh
           git show --format= --check HEAD

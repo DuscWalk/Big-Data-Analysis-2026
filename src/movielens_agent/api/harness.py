@@ -114,7 +114,7 @@ def snapshot(root, case, modes):
 
 def execute(root, case, mode, modes, key):
     command = [sys.executable, '-m', 'movielens_agent.harness', 'run', '--root', str(root),
-               '--case', case, '--model', 'gpt-5.6-sol']
+               '--case', case, '--model', 'gpt-6.2-sol']
     if mode != 'both':
         command.extend(['--mode', mode])
     subprocess.run(command, check=True, timeout=900, stdin=subprocess.DEVNULL,

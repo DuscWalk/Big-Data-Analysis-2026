@@ -27,4 +27,4 @@ movielens-agent = "movielens_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-movielens_agent = ["web/*"]
+movielens_agent = ["web/*", "harness/*.cjs"]

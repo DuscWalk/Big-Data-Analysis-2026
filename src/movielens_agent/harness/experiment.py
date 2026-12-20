@@ -19,7 +19,7 @@ CASES = {'2.1': ('pca', GENRES[:1]), '2.2': ('pca', GENRES),
 MODES = ('standard', 'ptc')
 USAGE = ('prompt_tokens', 'completion_tokens', 'total_tokens')
 SYSTEM = ('你是数据分析助手。仅调用本轮提供的接口。若提供 evaluate，按指定顺序直接发起每类一次的独立调用，'
-          '尽量在一条消息中发出所有调用；若提供 run_typescript，生成一个 TypeScript 循环程序，一次提交。'
+          '尽量在一条消息中发出所有调用；若提供 run_typescript，提交一段 TypeScript 异步函数体程序来编排所有调用并汇总摘要，一次提交。'
           '收到所有结果后只输出 JSON 数组，逐行原样复制每类 summary 对象（如已收到摘要数组则直接复述）。'
           '只使用实际结果，保留异常及原因，不要 Markdown、解释或额外字段。')
 FIELDS = {
@@ -44,10 +44,12 @@ def definition(mode, genres):
     elif mode == 'ptc':
         name, key = 'run_typescript', 'source'
         schema = {'type': 'string'}
-        desc = ('提交一个受限 TypeScript 异步函数体，不写函数声明。仅支持如下语法：先 const 声明 string[] 类型的电影类型数组'
-                '（双引号 JSON 数组），再 const 声明空 Summary[]。用 for (const genre of 数组变量) { '
-                'const report = await evaluate(genre); 结果变量.push(report.summary); } 然后 return 结果变量; '
-                '变量用英文。evaluate 每次仅评估一个类型，保存同一完整报告；仅把摘要数组回传模型。')
+        desc = ('在隔离的 TypeScript 沙箱中执行一段异步函数体代码（直接写函数体语句并用 return 返回最终 JSON 结果，'
+                '不要写 export 或外层函数包装；支持 TypeScript 类型标注、interface/type、循环、条件、解构、数组方法和辅助函数）。'
+                '环境已注入全局异步函数 evaluate(genre: string): Promise<{ summary: Record<string, unknown>, '
+                'candidates: unknown[], audit: unknown[], clusters?: unknown[] }>。'
+                '每次调用 await evaluate(genre) 独立评估单个电影类型、落盘保存完整报告与明细并返回完整报告对象；'
+                '请在程序中循环调用、筛选并汇总所需字段，只 return 摘要回传给模型。')
     else:
         raise ValueError('Unknown mode')
     return {'type': 'function', 'function': {'name': name, 'description': desc, 'parameters': {
@@ -102,8 +104,9 @@ def metadata(directory, model):
     return {'model': model.settings.model_name, 'temperature': 0, 'max_tokens': model.settings.max_tokens,
             'split_sha256': sha(directory / 'input/split.json'),
             'python': platform.python_version(), 'numpy': np.__version__, 'scipy': scipy.__version__,
-            'sklearn': sklearn.__version__, 'kmeans': PARAMS,
-            'code': {p.name: sha(p) for p in sorted(Path(__file__).parent.glob('*.py'))}}
+            'sklearn': sklearn.__version__, 'kmeans': PARAMS, 'ptc_runtime': 'node-vm-ts-sandbox',
+            'code': {p.name: sha(p) for p in sorted(Path(__file__).parent.iterdir())
+                     if p.suffix in ('.py', '.cjs')}}
 
 
 def run_case(root, case, mode, data, model):
@@ -180,10 +183,25 @@ def run_case(root, case, mode, data, model):
         else:
             if mode == 'standard':
                 outputs = [single(a['genre']) for a in args]
+                log('dispatch', count=len(actions))
             else:
-                (folder / 'program.ts').write_text(source, encoding='utf-8')
-                outputs = [program.run(single)]
-            log('dispatch', count=len(actions) if mode=='standard' else len(genres))
+                prog_path = folder / 'program.ts'
+                try:
+                    value = program.run(single)
+                    if len(rows) == 0:
+                        raise ValueError('TypeScript program returned without calling evaluate(genre)')
+                    if len(rows) != len(genres):
+                        raise ValueError(f'TypeScript program evaluated {len(rows)}/{len(genres)} requested genres')
+                except ValueError as exc:
+                    if len(rows) == 0:
+                        log('rejected', reason=str(exc))
+                        outputs = [{'error': str(exc), 'remaining': list(genres)}]
+                    else:
+                        raise
+                else:
+                    prog_path.write_text(source, encoding='utf-8')
+                    outputs = [value]
+                    log('dispatch', count=len(rows))
         for action, output in zip(actions, outputs, strict=True):
             body = encode(output)
             size = len(body.encode('utf-8'))

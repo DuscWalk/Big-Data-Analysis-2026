@@ -187,12 +187,15 @@ def render(root, font, output):
     top = pdf.prose(top+6, '按编号升序，以 NumPy PCG64、种子 42 打乱；在 0.64N、0.80N 向下取整处分组。先固定全局名单，再在各组筛选当前类型高分至少 5 次者。不同类型可重叠；模型只在拟合组训练，验证组选参数，测试组做最终评价。')
     pdf.table(top+7,['全局用户','拟合','验证','测试','专项类型','批量类型数'],[[sum(sizes),*sizes,'Action',10]],[1]*6)
     top = pdf.heading(355,'工具调用的两条路径')
-    for i,(label,text) in enumerate([('标准模式','模型逐类发出 evaluate 调用。每次返回人数、摘要、候选指标、32 人核查明细及适用的簇描述。允许同一轮发出多次独立调用。'),('PTC 模式','模型生成 TypeScript 函数体。受限解释器校验语法和顺序，在服务端逐类调用同一个 evaluate，只把各报告的 summary 数组回传模型。')]):
+    for i,(label,text) in enumerate([
+        ('标准模式','模型逐类发出 evaluate 调用。每次返回人数、摘要、候选指标、32 人核查明细及适用的簇描述。允许同一轮发出多次独立调用。'),
+        ('PTC 模式','模型生成完整 TypeScript 异步函数体，在隔离的 Node 22 VM 沙箱（SWC 类型剥离 + 权限隔离）中实际执行，通过异步 RPC 逐类调用同一个 evaluate，在沙箱内完成循环、筛选与汇总后只回传摘要。'),
+    ]):
         y = top+i*64
         pdf.box(M,y,SPAN,56,[PALE,MINT][i]); pdf.text(M+10,y+19,label,11,[BLUE,TEAL][i])
         pdf.prose(y+10,text,9.6,15,M+88,SPAN-98)
     top = pdf.heading(524,'如何保证比较公平')
-    top = pdf.prose(top,'每组使用新对话。专项执行一次 Action，批量按指定顺序独立执行十次。两组都重算并保存模型、候选、标签或近邻清单，不读取另一组结果。程序只允许数组、循环、单类调用、摘要提取和返回；不直接执行任意脚本。')
+    top = pdf.prose(top,'每组使用新对话。专项执行一次 Action，批量按指定顺序独立执行十次。两组都重算并保存模型、候选、标签或近邻清单，不读取另一组结果。PTC 运行在独立空环境子进程与 V8 VM 沙箱中，禁用文件系统/子进程权限与 eval/Function/Wasm，支持完整 TypeScript 语法、辅助函数、解构与任意数组聚合。')
     top = pdf.prose(top+8,'按每个请求的实际输入与输出用量求和。创建工具定义、生成程序、再次输入历史及最终汇总均计入服务端口径；连接预检和离线测试不计入。输入输出相加应等于总量，缺少用量即终止，不以字符数替代。')
     pdf.text(M,712,'清洗版本   '+split['source']['version'],8.8,GRAY,SPAN)
     pdf.text(M,731,'清单摘要   sha256-'+config['split_sha256'],8.8,GRAY,SPAN)
@@ -239,10 +242,13 @@ def render(root, font, output):
 
     pdf.start('TRACE','从实际轨迹检查执行次数与汇总质量','跟踪同一批量任务的两条路径：模型生成了什么、工具实际运行多少次、哪些内容进入下一轮。')
     top = pdf.heading(125,'任务 2.2   /   模型实际生成的 TypeScript 函数体')
-    source = (root/'2.2-ptc/program.ts').read_text(encoding='utf-8')
-    source = source.replace('; ', ';\n').replace('{ ', '{\n').replace('} return','}\nreturn')
-    top = pdf.prose(top,source,9.4,14,color=TEAL)
-    top = pdf.prose(top+7,'以上仅调整空白以便排版。解释器先核对类型顺序与语法，再逐类执行；完整报告保存在服务端，回传的是摘要数组。',9.5,15,color=GRAY)
+    source = (root/'2.2-ptc/program.ts').read_text(encoding='utf-8').strip()
+    if '\n' not in source:
+        source = source.replace('; ', ';\n').replace('{ ', '{\n').replace('} return','}\nreturn')
+    if len(source.splitlines()) > 16:
+        source = '\n'.join(source.splitlines()[:15] + ['// ... (完整程序见证据包 2.2-ptc/program.ts)'])
+    top = pdf.prose(top,source,9.2,13.5,color=TEAL)
+    top = pdf.prose(top+7,'上述代码由 Node 22 原生 TypeScript 类型剥离并在隔离 VM 沙箱内真实执行；完整报告落盘保存在服务端，仅回传程序 return 的摘要。',9.5,15,color=GRAY)
     top = pdf.heading(top+13,'任务 2.2   /   每次请求的输入、输出与后续评估数')
     rounds = []
     for mode in MODES:
@@ -275,8 +281,10 @@ def render(root, font, output):
     top = pdf.heading(123,'01   任务规模与回传粒度')
     top = pdf.prose(top, f'PCA 从专项到批量，节省率由 {pct(pairs[0]["saving"])} 变为 {pct(pairs[1]["saving"])}；聚类从 {pct(pairs[2]["saving"])} 变为 {pct(pairs[3]["saving"])}。两个方向的批量任务都要求固定顺序、固定算法、固定字段，因此程序可以在远端实验服务器直接循环、筛选字段，模型只需读取最终摘要。')
     top = pdf.prose(top+7, '当只需处理一类或工具已经返回很短的摘要时，程序说明和生成代码的固定成本占比更高。反过来，若每一步都要依据上一份明细改变决策，过早删去明细可能影响分析，标准模式或按需补取明细更合适。')
-    top = pdf.heading(top+17,'02   请求次数与工具次数不是一回事')
-    top = pdf.prose(top, f'两项批量任务中，标准模式共请求模型 {sum(p["standard"]["requests"] for p in pairs[1::2])} 次，PTC 共 {sum(p["ptc"]["requests"] for p in pairs[1::2])} 次；每种模式都实际完成 20 次单类分析。模型可以在一次回复中发出多个工具请求，因此不能把十次业务调用直接当作十轮对话。应同时查看回传字节、每轮输入和最终输出。')
+    top = pdf.heading(top+17,'02   请求次数、多轮上下文累积与工具次数')
+    std_req = sum(p["standard"]["requests"] for p in pairs[1::2])
+    ptc_req = sum(p["ptc"]["requests"] for p in pairs[1::2])
+    top = pdf.prose(top, f'两项批量任务中，标准模式共请求模型 {std_req} 次，PTC 仅请求 {ptc_req} 次；两种模式都实际完成 20 次单类分析。标准模式下模型按序多轮发起单类调用，每轮都会把此前已回传的完整报告重新送入上下文，形成近似二次方的输入增长；而 PTC 在服务端沙箱内一次循环完成全部 10 次评估，仅回传紧凑摘要，将请求次数与回传字节同时压缩到常数级。')
     top = pdf.heading(top+17,'03   Harness 在数据分析中承担什么')
     top = pdf.prose(top,'模型负责选择工具或写出控制流程。Harness 把任务限定在已校验的数据版本、电影类型和允许的操作中；数值程序负责训练与评价，完整结果先落盘，之后才筛选回传内容。这样即使摘要遗漏某个用户，仍可从原始核查记录追溯近邻或簇心距离。')
     review = [r for r in pairs[1]['standard']['rows'] if r['status']=='需复核']

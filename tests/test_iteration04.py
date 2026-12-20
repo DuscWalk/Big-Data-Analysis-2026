@@ -90,15 +90,77 @@ class TestIteration04(unittest.TestCase):
 
         def single(g):
             events.append(g)
-            return {'summary': {'genre':g}, 'audit': ['private']}
+            return {'summary': {'genre': g, 'score': len(g)}, 'audit': ['private']}
 
         result = Program.parse(source, GENRES).run(single)
         self.assertEqual(events, list(GENRES))
-        self.assertEqual(result, [{'genre':g} for g in GENRES])
-        for wrong in [body(GENRES[::-1]), body(GENRES[:1]), source.replace('r.summary','r'),
-                      source + ' extra();', source.replace('evaluate(kind)', 'evaluate(queue)')]:
+        self.assertEqual(result, [{'genre': g, 'score': len(g)} for g in GENRES])
+
+        # Rich TypeScript: interface, type alias, comments, helper function, destructuring,
+        # index loop, filtering/aggregation, and console.log.
+        rich_ts = """
+        // Full TypeScript syntax with interface, helper, destructuring and filtering
+        interface SummaryRow { genre: string; score: number; }
+        type OutputRow = SummaryRow & { doubled: number };
+        const pick = (row: SummaryRow): OutputRow => ({ ...row, doubled: row.score * 2 });
+        const targets: string[] = ["Action", "Comedy", "Drama"];
+        let out: OutputRow[] = [];
+        for (let i = 0; i < targets.length; i++) {
+          const { summary } = await evaluate(targets[i]);
+          console.log("evaluated", summary.genre);
+          out.push(pick(summary as SummaryRow));
+        }
+        return out.filter((r) => r.score > 0);
+        """
+        events.clear()
+        rich_result = Program.parse(rich_ts, ('Action', 'Comedy', 'Drama')).run(single)
+        self.assertEqual(events, ['Action', 'Comedy', 'Drama'])
+        self.assertEqual(rich_result, [
+            {'genre': 'Action', 'score': 6, 'doubled': 12},
+            {'genre': 'Comedy', 'score': 6, 'doubled': 12},
+            {'genre': 'Drama', 'score': 5, 'doubled': 10},
+        ])
+
+        # Promise.all style orchestration works in deterministic call order.
+        parallel_ts = """
+        const list = ["Action", "Adventure"];
+        const reports = await Promise.all(list.map(async (g: string) => {
+          const r = await evaluate(g);
+          return r.summary;
+        }));
+        return reports;
+        """
+        events.clear()
+        par_result = Program.parse(parallel_ts, ('Action', 'Adventure')).run(single)
+        self.assertEqual(events, ['Action', 'Adventure'])
+        self.assertEqual(par_result, [
+            {'genre': 'Action', 'score': 6},
+            {'genre': 'Adventure', 'score': 9},
+        ])
+
+        # Invalid syntax is rejected at parse time before any side effect.
+        for bad_syntax in ['', '   ', 'const x: string = ;', 'for (const x of [1] { return x; }']:
             with self.assertRaises(ValueError):
-                Program.parse(wrong, GENRES)
+                Program.parse(bad_syntax, GENRES)
+
+    def test_program_sandbox_security(self):
+        def single(g):
+            return {'summary': {'genre': g}, 'audit': []}
+
+        # Host escape and dangerous APIs must be blocked or unavailable.
+        blocked_programs = [
+            'return eval("1 + 1");',
+            'return (new Function("return 1"))();',
+            'return (evaluate.constructor.constructor("return process"))();',
+            'return typeof require !== "undefined" ? require("fs").readFileSync("/etc/passwd", "utf8") : (() => { throw new Error("blocked"); })();',
+            'if (typeof process !== "undefined") return process.env; throw new Error("blocked");',
+            'if (typeof fetch !== "undefined") return fetch("https://example.com"); throw new Error("blocked");',
+            'while (true) {}',
+        ]
+        for code in blocked_programs:
+            prog = Program.parse(code, ('Action',))
+            with self.assertRaises(ValueError, msg=f'Should block: {code}'):
+                prog.run(single, timeout_seconds=5.0, step_timeout_ms=300)
 
     def test_accounting_and_answer_accuracy(self):
         for wrong in [{}, {'prompt_tokens':10,'completion_tokens':20,'total_tokens':29}]:
