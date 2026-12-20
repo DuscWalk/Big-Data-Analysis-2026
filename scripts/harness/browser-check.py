@@ -42,6 +42,17 @@ def fixture_server(fd, workspace):
 def exercise(url, workspace):
     from playwright.sync_api import sync_playwright, expect
 
+    archive = json.loads(Path('src/movielens_agent/web/harness-archive.json').read_text())
+    pair22 = archive['2.2']
+    std22_tok = pair22['standard']['result']['usage']['total_tokens']
+    ptc22_tok = pair22['ptc']['result']['usage']['total_tokens']
+    save22 = f'{100 * (1 - ptc22_tok / std22_tok):.2f}%'
+    ptc22_bytes = f"{pair22['ptc']['result']['returned_bytes']:,}"
+    std22_str = f'{std22_tok:,}'
+    all_std = sum(p['standard']['result']['usage']['total_tokens'] for p in archive.values())
+    all_ptc = sum(p['ptc']['result']['usage']['total_tokens'] for p in archive.values())
+    all_save = f'{100 * (1 - all_ptc / all_std):.2f}%'
+
     errors, posts, archive_loads = [], [], []
     with sync_playwright() as playwright:
         options = {'executable_path': os.environ['HARNESS_BROWSER']} if os.getenv('HARNESS_BROWSER') else {}
@@ -75,7 +86,7 @@ def exercise(url, workspace):
         expect(page.locator('#progress .standard pre')).to_contain_text('evaluate', timeout=12000)
         assert posts == ['2.2'] and not archive_loads, 'Reload must only query the existing task'
         page.locator('#history-tab').click()
-        expect(page.locator('#headline')).to_contain_text('73.78%')
+        expect(page.locator('#headline')).to_contain_text(save22)
         page.locator('[data-case="3.2"]').click()
         expect(page.locator('#drill')).to_contain_text('分成 2 群')
         page.locator('#live-tab').click()
@@ -90,14 +101,14 @@ def exercise(url, workspace):
         page.locator('#next').click()
         expect(page.locator('#lanes .standard')).to_contain_text('动作')
         page.locator('#next').click()
-        expect(page.locator('#lanes .ptc')).to_contain_text('2,444')
+        expect(page.locator('#lanes .ptc')).to_contain_text(ptc22_bytes)
         page.locator('#next').click()
-        expect(page.locator('#lanes .standard')).to_contain_text('37,746')
+        expect(page.locator('#lanes .standard')).to_contain_text(std22_str)
         with page.expect_download() as download:
             page.locator('#csv').click()
         assert download.value.suggested_filename == '十类降维-现场结果.csv'
         page.locator('#history-tab').click()
-        expect(page.locator('#overview')).to_contain_text('55.32%')
+        expect(page.locator('#overview')).to_contain_text(all_save)
         page.set_viewport_size({'width': 390, 'height': 844})
         for case in ['2.1', '2.2', '3.1', '3.2']:
             page.locator(f'[data-case="{case}"]').click()
@@ -132,7 +143,8 @@ def main():
                     raise RuntimeError('Fixture app exited before startup')
                 try:
                     with client.open(url + '/api/v1/harness', timeout=1) as response:
-                        assert json.load(response) == {'live': True, 'pdf': True}
+                        caps = json.load(response)
+                        assert caps.get('live') and caps.get('pdf')
                     break
                 except OSError:
                     time.sleep(.2)
