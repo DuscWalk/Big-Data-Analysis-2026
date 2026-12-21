@@ -129,6 +129,18 @@ def main(argv=None) -> int:
     analysis_worker.add_argument("--once", action="store_true")
     analysis_worker.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
     analysis_worker.add_argument("--run-root", type=Path, default=Path("var/runs"))
+    graph = commands.add_parser("graph", help="Queue the iteration-three knowledge graph workflow")
+    graph.add_argument("--artifact-id", required=True)
+    graph.add_argument("--version", required=True)
+    graph.add_argument("--request-id", required=True)
+    graph.add_argument("--session-id", default="local-cli")
+    graph.add_argument("--analysis-task-id")
+    graph.add_argument("--config", type=Path, default=Path("configs/graph/default.json"))
+    graph.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    graph_worker = commands.add_parser("graph-worker", help="Run iteration-three graph jobs")
+    graph_worker.add_argument("--once", action="store_true")
+    graph_worker.add_argument("--catalog", type=Path, default=Path("var/catalog.sqlite3"))
+    graph_worker.add_argument("--run-root", type=Path, default=Path("var/runs"))
     args = parser.parse_args(argv)
     # Configuration validation can include sensitive input in third-party errors;
     # these commands report only the exception type, never raw exception text.
@@ -176,6 +188,24 @@ def main(argv=None) -> int:
             store = TaskStore(args.catalog)
             Worker(store, {"analysis.v2": AnalysisWorkflow(store, args.run_root)}, only_registered=True).run(once=args.once)
             return 0
+        if args.command == "graph":
+            from .graph.config import GraphConfig
+            from .tools.graph import register_graph_tools
+            registry = ToolRegistry()
+            register_graph_tools(registry, TaskStore(args.catalog))
+            configuration = GraphConfig.model_validate_json(args.config.read_text(encoding="utf-8"))
+            result = registry.call("graph.run", {
+                "dataset_ref": {"artifact_id": args.artifact_id, "version": args.version},
+                "analysis_task_id": args.analysis_task_id,
+                "configuration": configuration.model_dump(mode="json")},
+                ToolContext(session_id=args.session_id, call_id=uuid4().hex, request_id=args.request_id))
+            print(result.model_dump_json(indent=2))
+            return 0 if result.status == "accepted" else 1
+        if args.command == "graph-worker":
+            from .workflows.graph import GraphWorkflow
+            store = TaskStore(args.catalog)
+            Worker(store, {"graph.v3": GraphWorkflow(store, args.run_root)}, only_registered=True).run(once=args.once)
+            return 0
         if args.command == "session":
             from .storage.conversations import ConversationStore
             store = ConversationStore(args.catalog)
@@ -191,10 +221,12 @@ def main(argv=None) -> int:
 
         if args.command == "worker":
             from .workflows.analysis import AnalysisWorkflow
+            from .workflows.graph import GraphWorkflow
             store = TaskStore(args.catalog)
             hadoop = Hadoop(HadoopRuntime.read(args.runtime))
             Worker(store, {"governance.v1": GovernanceWorkflow(store, hadoop, args.run_root),
-                           "analysis.v2": AnalysisWorkflow(store, args.run_root)}).run(once=args.once)
+                           "analysis.v2": AnalysisWorkflow(store, args.run_root),
+                           "graph.v3": GraphWorkflow(store, args.run_root)}).run(once=args.once)
             return 0
         if args.command == "task":
             value = TaskStore(args.catalog).get(args.task_id, args.session_id)

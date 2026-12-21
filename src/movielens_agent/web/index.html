@@ -9,6 +9,7 @@
   <script src="/static/app.js" defer></script>
   <script src="/static/analysis-presentation.js" defer></script>
   <script src="/static/analysis-workbench.js" defer></script>
+  <script src="/static/graph-workbench.js" defer></script>
   <script src="/static/manage.js" defer></script>
   <script src="/static/governance.js" defer></script>
 </head>
@@ -55,6 +56,7 @@
           <details id="attempts-panel" class="hidden"><summary id="attempts-summary">查看执行阶段</summary><p id="attempts-note" class="footnote"></p><ol id="attempts" class="attempts"></ol></details>
         </section>
         <div id="analysis-task-summary" class="panel hidden"></div>
+        <div id="graph-task-summary" class="panel hidden"></div>
         <div id="quality-empty" class="empty-result panel">
           <svg class="empty-illustration" viewBox="0 0 160 92" fill="none" aria-hidden="true"><path d="M20 70h120M30 18v52"/><rect x="46" y="46" width="15" height="24" rx="3"/><rect x="74" y="34" width="15" height="36" rx="3"/><rect x="102" y="20" width="15" height="50" rx="3"/><circle cx="129" cy="19" r="10"/><path d="m125 19 3 3 5-6"/></svg>
           <h2>从第一条请求开始</h2><p>使用实验助手发起清洗。任务完成后，<br>在这里查看质量变化、数据处置与报告。</p><a class="text-link" href="#prompt">前往实验助手</a>
@@ -97,7 +99,7 @@
         <div class="model-caption"><span id="model-state">读取模型配置…</span><button id="open-model-settings-inline" class="text-button" type="button" aria-haspopup="dialog">配置与检测</button></div>
       </aside>
     </div>
-    <footer><span>MovieLens 数据实验室</span><span>清洗 · 分类 · 聚类 · 降维</span></footer>
+    <footer><span>MovieLens 数据实验室</span><span>清洗 · 分类 · 聚类 · 降维 · 推荐 · 图挖掘</span></footer>
   </main>
   <dialog id="analysis-report-dialog" class="management-dialog analysis-report-dialog" aria-labelledby="analysis-report-title">
     <div class="dialog-heading"><h2 id="analysis-report-title">分析评价报告</h2><button type="button" class="secondary" data-close="analysis-report-dialog">关闭</button></div>

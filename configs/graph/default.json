@@ -1,0 +1,14 @@
+{
+  "recommendation_algorithms": ["uucf", "iicf"],
+  "community_algorithms": ["modularity", "agglomerative"],
+  "link_algorithms": ["pagerank", "topic_pagerank"],
+  "neighbors": 40,
+  "recommendation_k": 10,
+  "min_history": 5,
+  "community_neighbors": 12,
+  "agglomerative_clusters": 12,
+  "damping": 0.85,
+  "max_iter": 100,
+  "tolerance": 1e-8,
+  "seed": 42
+}

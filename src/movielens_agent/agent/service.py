@@ -10,6 +10,7 @@ from ..tools.governance import register_governance_tools
 from ..tools.registry import ToolRegistry
 from ..tools.configuration import register_configuration_tools
 from ..tools.analysis import register_analysis_tools, selected_tools, available_models
+from ..tools.graph import register_graph_tools
 from ..analysis.sources import AnalysisSources
 from ..storage.governance_configs import GovernanceConfigurations
 from .model import RoutedModel, ModelError, tool_schemas
@@ -62,6 +63,11 @@ analysis_report.section 可选择 overview、evaluation、limitations 或 parame
 没有匹配参数的已发布任务时，先明确需要新分析任务；不把旧结果描述成新参数的结果。
 SVM 返回有正负的决策分数，不是概率；决策树为未校准概率。历史不足、噪声、指标不适用须明确说明。
 聚类和降维的评价针对整个训练期合格用户集合；user_ids 仅过滤展示。结果描述和推测须分清，不能宣称因果或推荐效果。
+迭代三支持知识图谱、协同过滤推荐、社区发现和链接分析。graph_run 基于清洗训练分区发布统一图版本。
+推荐分别使用 recommendation_uucf 与 recommendation_iicf；社区使用 community_modularity 与 community_agglomerative；
+电影结构排名使用 link_pagerank，按类型偏置的排名使用 link_topic_pagerank。具体结果必须来自已完成的 graph.v3 任务。
+需要解释某位用户的社区归属与同社区相似邻居时，使用 graph_subgraph 读取局部邻域图。
+需要比较两种社区算法的整体结构、类型偏好、密度和代表电影时，使用 graph_community_overview。
 """
 
 
@@ -76,6 +82,7 @@ class AgentService:
         register_governance_tools(self.registry, catalog, tasks, configuration, self.configurations)
         register_configuration_tools(self.registry, self.configurations)
         register_analysis_tools(self.registry, tasks)
+        register_graph_tools(self.registry, tasks)
         self.aliases, self.definitions = tool_schemas(self.registry.describe())
 
     def datasets(self):

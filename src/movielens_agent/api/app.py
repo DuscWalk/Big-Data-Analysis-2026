@@ -26,8 +26,10 @@ from ..storage.conversations import ConversationBusy, ConversationConflict, Conv
 from ..storage.tasks import TaskStore, file_digest, now
 from ..storage.governance_configs import ConfigurationConflict
 from ..tools.analysis import AnalysisRunInput
+from ..tools.graph import GraphRunInput
 from ..analysis.sources import AnalysisSources
 from ..analysis.results import AnalysisResult
+from ..graph.results import GraphResult
 from ..analysis.config import AnalysisSelection
 from ..analysis.uploads import attach_source, import_zip, MAX_UPLOAD, attachment_state, DataPrerequisiteError
 from ..tools.registry import ToolRejected
@@ -67,6 +69,17 @@ class AnalysisRequest(AnalysisRunInput):
 
 class AnalysisQuery(Contract):
     operation: Literal["classification.decision_tree", "classification.svm", "clustering.kmeans", "clustering.dbscan", "reduction.pca", "reduction.svd"]
+    arguments: dict
+
+
+class GraphRequest(GraphRunInput):
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class GraphQuery(Contract):
+    operation: Literal["recommendation.uucf", "recommendation.iicf", "community.modularity",
+                       "community.agglomerative", "link.pagerank", "link.topic_pagerank", "graph.subgraph",
+                       "graph.community_overview"]
     arguments: dict
 
 
@@ -361,7 +374,7 @@ def create_app(settings=None, model=None):
     def analysis_response(result):
         if result.status in ("rejected", "failed"):
             code = result.error.code
-            status = 404 if code == "ARTIFACT_NOT_FOUND" else 409 if code in ("ANALYSIS_NOT_READY", "DATA_UNAVAILABLE", "REQUEST_CONFLICT", "ARTIFACT_INVALID") else 422
+            status = 404 if code == "ARTIFACT_NOT_FOUND" else 409 if code in ("ANALYSIS_NOT_READY", "GRAPH_NOT_READY", "DATA_UNAVAILABLE", "REQUEST_CONFLICT", "ARTIFACT_INVALID") else 422
             raise HTTPException(status, {"code": code, "message": result.error.message})
         return result.model_dump(mode="json")
 
@@ -500,6 +513,33 @@ def create_app(settings=None, model=None):
         result = agent.respond(session_id, body.request_id, body.content, body.task_id, tool_evidence_required=True,
                                analysis_selection=body.analysis_selection.model_dump(mode="json"))
         return JSONResponse(result, status_code=503 if result["status"] == "failed" else 200)
+
+    @app.post("/api/v1/sessions/{session_id}/graph", status_code=202)
+    def submit_graph(session_id: str, body: GraphRequest):
+        conversations.session(session_id)
+        result = agent.registry.call("graph.run", body.model_dump(mode="json", exclude={"request_id"}),
+            ToolContext(session_id=session_id, call_id="http-graph", request_id=body.request_id))
+        return analysis_response(result)
+
+    @app.get("/api/v1/sessions/{session_id}/tasks/{task_id}/graph")
+    def graph_report(session_id: str, task_id: str):
+        conversations.session(session_id)
+        try:
+            result = GraphResult(tasks, task_id, session_id)
+            sizes = {item["name"]: item["size_bytes"] for item in result.artifact["files"]}
+            return {"report": result.report, "artifact_ref": result.artifact["ref"],
+                    "resource_usage": {"total_artifact_bytes": sum(sizes.values()),
+                                       "model_file_bytes": sizes.get("graph-model.joblib", 0),
+                                       "files": len(sizes)}}
+        except ToolRejected as error:
+            raise HTTPException(409, {"code": error.code, "message": str(error)}) from None
+
+    @app.post("/api/v1/sessions/{session_id}/graph/query")
+    def graph_query(session_id: str, body: GraphQuery):
+        conversations.session(session_id)
+        result = agent.registry.call(body.operation, body.arguments,
+            ToolContext(session_id=session_id, call_id="http-graph-query"))
+        return analysis_response(result)
 
     web = Path(__file__).resolve().parents[1] / "web"
     app.mount("/static", StaticFiles(directory=web), name="static")

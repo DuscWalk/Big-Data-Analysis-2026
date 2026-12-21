@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const state = { session: null, task: null, detail: null, qualityTask: null, sending: false, timer: null, messageTimer: null, epoch: 0, navigation: 0, messageLoad: 0, configurationRef: null, configurationSelection: 0, explained: new Set(), inflight: new Set(), drafts: new Map() };
 const statuses = { queued: "排队中", running: "执行中", succeeded: "已完成", failed: "失败", unknown: "状态待核查" };
-const stages = { "prepare-inputs": "核对与封装输入", "before-parents": "检查原始主表", "before-ratings": "检查原始评分", "before-metrics": "汇总清洗前指标", "clean-parents": "清洗用户与电影", "clean-ratings": "清洗评分与关联", "after-groups": "检查清洗结果", "after-metrics": "汇总清洗后指标", "verify-and-export": "核对并导出产物", published: "结果已发布" };
+const stages = { "prepare-inputs": "核对与封装输入", "before-parents": "检查原始主表", "before-ratings": "检查原始评分", "before-metrics": "汇总清洗前指标", "clean-parents": "清洗用户与电影", "clean-ratings": "清洗评分与关联", "after-groups": "检查清洗结果", "after-metrics": "汇总清洗后指标", "verify-and-export": "核对并导出产物", "graph.load": "构建事实图", "graph.recommendation": "协同过滤推荐", "graph.community": "社区发现", "graph.links": "链接分析", "graph.publish": "发布知识图谱", published: "结果已发布" };
 const labels = { users: "用户", movies: "电影", ratings: "评分" };
 const dimensions = { Accurate: "准确性", Complete: "完整性", Unique: "唯一性", "Up-to-date": "时效性", Consistent: "一致性" };
 const number = value => Number.isFinite(value) ? value.toLocaleString("zh-CN") : "—";
@@ -60,6 +60,7 @@ function resetResult(clearTask = false) {
   document.body.classList.remove("analysis-view");
   $("overview").classList.remove("analysis-overview");
   $("analysis-task-summary").classList.add("hidden");
+  $("graph-task-summary").classList.add("hidden");
   state.qualityTask = null; state.detail = null;
   if (!state.task || clearTask) {
     $("task-status").replaceChildren(node("span", state.task ? "读取中" : "等待请求", "badge"), node("span", state.task ? "正在读取所选任务" : "任务受理后会自动刷新进展"));
@@ -271,7 +272,7 @@ async function refreshTasks(autoExplain = true) {
     if (session !== state.session) return;
     const select = $("task-select"); select.replaceChildren();
     if (!page.items.length) select.append(new Option("尚无任务", ""));
-    for (const task of page.items) select.append(new Option((task.workflow === "analysis.v2" ? "分析任务" : "清洗任务") + " · " + (statuses[task.status] || task.status) + " · " + new Date(task.created_at).toLocaleString("zh-CN", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"}), task.task_id));
+    for (const task of page.items) select.append(new Option(({"analysis.v2":"分析任务","graph.v3":"知识图谱"}[task.workflow] || "清洗任务") + " · " + (statuses[task.status] || task.status) + " · " + new Date(task.created_at).toLocaleString("zh-CN", {month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"}), task.task_id));
     const selected = page.items.some(t => t.task_id === state.task) ? state.task : page.items[0]?.task_id || null;
     if (selected !== state.task) { state.task = selected; state.epoch++; resetResult(true); }
     select.value = state.task || "";
@@ -386,11 +387,19 @@ async function loadTask(autoExplain = true) {
   $("task-error").textContent = task.error || ""; $("task-error").classList.toggle("hidden", !task.error);
   renderStages(task);
   $("analysis-task-summary").classList.add("hidden");
+  $("graph-task-summary").classList.add("hidden");
   if (task.workflow === "analysis.v2") {
     resetResult(); state.detail = task;
     $("quality-empty").classList.add("hidden");
     $("analysis-task-summary").classList.remove("hidden");
     await window.analysisWorkbench?.renderTask(task, epoch);
+    return;
+  }
+  if (task.workflow === "graph.v3") {
+    resetResult(); state.detail = task;
+    $("quality-empty").classList.add("hidden");
+    $("graph-task-summary").classList.remove("hidden");
+    await window.graphWorkbench?.renderTask(task, epoch);
     return;
   }
   $("overview").classList.remove("analysis-overview");
