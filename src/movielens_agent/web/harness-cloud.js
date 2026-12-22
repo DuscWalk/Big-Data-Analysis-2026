@@ -8,8 +8,8 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
   const tasks = {
     "2.1": ["单类降维", "为动作片观众的画像选维数，再检查压缩后相近的用户是否还相近。"],
     "2.2": ["十类降维", "10 种电影类型各算一次：为观众画像选维数，再检查压缩后相近的用户是否还相近。"],
-    "3.1": ["单类分群", "把动作片观众分成 2 到 6 群，取轮廓系数最高的分法。"],
-    "3.2": ["十类分群", "10 种电影类型各分一次群，群数从 2 到 6 中取轮廓系数最高的。"],
+    "3.1": ["单类聚类", "对动作片观众执行 K-Means 聚类（K = 2 到 6），取验证轮廓系数最高的簇数。"],
+    "3.2": ["十类聚类", "对 10 种电影类型各执行一次 K-Means 聚类，簇数从 2 到 6 中取轮廓系数最高的。"],
   };
   let task = "2.2", liveTask = task, view = "live", ready = false, busy = false, currentRun = null;
   let service = "正在连接服务器…", generation = 0, needsKey = false, activeRecentId = null, recentItems = [];

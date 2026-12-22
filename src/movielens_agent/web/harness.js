@@ -272,15 +272,15 @@
   function kmeansChart(candidates, chosen, width) {
     const height = 200, top = 24, bottom = 30, slot = width / candidates.length, max = Math.max(...candidates.map(c => c.validation || 0), .001);
     const chart = svg("svg", {class: "chart", width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
-      "aria-label": `各种分法的轮廓系数：${candidates.map(c => `${c.k} 群为 ${fixed(c.validation, 4)}`).join("，")}`});
+      "aria-label": `各候选簇数的轮廓系数：${candidates.map(c => `${c.k} 簇为 ${fixed(c.validation, 4)}`).join("，")}`});
     chart.append(svg("path", {class: "grid", d: `M0 ${height - bottom}H${width}`}));
     candidates.forEach((c, i) => {
       const tall = Math.max(0, c.validation || 0) / max * (height - top - bottom), mid = slot * (i + .5), base = height - bottom, w = 24;
       const kind = c.k === chosen;
       if (tall > 4) chart.append(svg("path", {fill: kind ? "#2a4bd7" : "#b9b6c3", d: `M${mid - w / 2} ${base}V${base - tall + 4}q0 -4 4 -4h${w - 8}q4 0 4 4V${base}Z`}));
       chart.append(svg("text", {class: kind ? "strong" : "", x: mid, y: base - tall - 7, "text-anchor": "middle"}, fixed(c.validation, 4)),
-        svg("text", {class: kind ? "strong" : "", x: mid, y: height - 8, "text-anchor": "middle"}, `${c.k} 群`),
-        hint(svg("rect", {class: "hit", x: slot * i, y: 0, width: slot, height}), `分成 ${c.k} 群${kind ? "，选中" : ""}\n${c.reason || `轮廓系数 ${fixed(c.validation, 4)}`}`));
+        svg("text", {class: kind ? "strong" : "", x: mid, y: height - 8, "text-anchor": "middle"}, `${c.k} 簇`),
+        hint(svg("rect", {class: "hit", x: slot * i, y: 0, width: slot, height}), `聚为 ${c.k} 簇${kind ? "，选中" : ""}\n${c.reason || `轮廓系数 ${fixed(c.validation, 4)}`}`));
     });
     return chart;
   }
@@ -289,7 +289,7 @@
     const panel = $("drill"), pca = isPca();
     const {summary: r, candidates = [], clusters = [], audit = []} = current.reports[name];
     const heading = el("div", undefined, "drill-heading");
-    heading.append(el("h3", `${genre(name)}：${r.reason ? "无结果" : pca ? `压到 ${r.d} 维` : `分成 ${r.k} 群`}`),
+    heading.append(el("h3", `${genre(name)}：${r.reason ? "无结果" : pca ? `压到 ${r.d} 维` : `聚为 ${r.k} 簇`}`),
       el("p", `训练 ${count(r.fit)} 人，验证 ${count(r.validation)} 人，测试 ${count(r.test)} 人`, "note"));
     panel.replaceChildren(heading);
     if (r.reason) panel.append(el("p", r.reason, "flag"));
@@ -299,7 +299,7 @@
       for (const a of audit) {
         const flagged = pca ? a.fallback : a.check;
         cells.append(hint(el("li", pca ? a.kept : fixed(a.silhouette, 2).replace("-", "−"), flagged ? "flag" : undefined),
-          pca ? `10 个相近的人里找回 ${a.kept} 个` : `在第 ${a.cluster + 1} 群，轮廓系数 ${fixed(a.silhouette, 3)}`));
+          pca ? `10 个相近的人里找回 ${a.kept} 个` : `在第 ${a.cluster + 1} 簇，轮廓系数 ${fixed(a.silhouette, 3)}`));
       }
       const left = el("div"), right = el("div");
       if (pca) {
@@ -310,16 +310,16 @@
         right.append(el("h4", "测试结果"), result, el("h4", `抽查 ${r.sampled} 人`), el("p", "每格一人，数字为 10 个相近的人中找回的人数。", "note"), cells,
           el("p", `${r.fallback} 人少于 8 个（红色），最少的找回 ${r.worst_kept} 个。`));
       } else {
-        left.append(el("h4", "群数选择"), el("p", "取轮廓系数最高的分法，系数越高分得越开。", "note"), kmeansChart(candidates, r.k, width));
+        left.append(el("h4", "簇数选择"), el("p", "取轮廓系数最高的簇数，系数越高簇间区分越明显。", "note"), kmeansChart(candidates, r.k, width));
         const list = el("ul", undefined, "clusters");
         for (const c of clusters) {
           const item = el("li"), bar = el("i");
           bar.style.width = `${100 * c.share}%`;
-          item.append(el("strong", `第 ${c.cluster + 1} 群`), el("span", `${count(c.count)} 人`), bar, el("p", `${Object.keys(c.top3).map(genre).join("、")}`, "note"));
+          item.append(el("strong", `第 ${c.cluster + 1} 簇`), el("span", `${count(c.count)} 人`), bar, el("p", `${Object.keys(c.top3).map(genre).join("、")}`, "note"));
           list.append(item);
         }
-        left.append(el("h4", "各群人数和常看类型"), list);
-        right.append(el("h4", `抽查 ${r.sampled} 人`), el("p", "每格为一人的轮廓系数，负数表示离另一群更近。", "note"), cells,
+        left.append(el("h4", "各簇人数和常看类型"), list);
+        right.append(el("h4", `抽查 ${r.sampled} 人`), el("p", "每格为一人的轮廓系数，负数表示离另一簇更近。", "note"), cells,
           el("p", r.check ? `${r.check} 人为负数（红色）。` : "没有负数。"));
       }
       const split = el("div", undefined, "split"); split.append(left, right); panel.append(split);
@@ -341,7 +341,7 @@
       const passed = list.filter(r => r.status === "通过").length;
       $("verdict").append(badge(`${list.length} 类中 ${passed} 类达标`, passed === list.length));
     }
-    const fields = pca ? ["维数", "压缩率", "找回相近的人", "还原误差", "找回不足 8 个的人", "结论"] : ["群数", "验证轮廓系数", "测试轮廓系数", "到群中心的距离", "负系数人数", "最低轮廓系数"];
+    const fields = pca ? ["维数", "压缩率", "找回相近的人", "还原误差", "找回不足 8 个的人", "结论"] : ["簇数", "验证轮廓系数", "测试轮廓系数", "到簇中心的距离", "负系数人数", "最低轮廓系数"];
     const body = list.map(r => {
       const values = pca ? [r.d ?? "—", pct(r.compression), pct(r.test_retention), fixed(r.test_rmse, 4), r.reason ? "—" : `${r.fallback} / ${r.sampled}`, badge(r.status, r.status === "通过")]
         : [r.k ?? "—", fixed(r.validation_silhouette, 4), fixed(r.test_silhouette, 4), fixed(r.test_msd, 4), r.reason ? "—" : `${r.check} / ${r.sampled}`, fixed(r.worst_silhouette, 4)];

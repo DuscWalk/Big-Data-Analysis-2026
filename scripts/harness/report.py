@@ -717,7 +717,7 @@ def build_html(root, dsh_dir=None):
   <p>在基于大模型的数据分析 Agent 中，Harness 负责把模型的决策转化为受控的工具执行与结果回传。常见的工具调用机制有两种：<strong>标准模式</strong>由模型直接发出工具调用请求，服务端执行后把完整结果返回给模型，模型读完再决定下一步；<strong>PTC 模式（Programmatic Tool Calling，程序化工具调用）</strong>则让模型生成一段 TypeScript 程序，在服务端运行环境中完成循环调用、字段筛选和汇总，只把必要的摘要返回给模型。本实验通过严格控制变量，探究两种方式在不同任务规模、重复次数与中间结果体积下的 Token 消耗差异及结果一致性。</p>
 
   <h3>1.2 选题与「专项 / 批量」对照结构</h3>
-  <p>我们从分类、降维、聚类三个方向中选择了<strong>降维（PCA）</strong>和<strong>聚类（K-Means）</strong>，每个方向均完成两种规模的任务，并分别以标准模式和 PTC 模式运行，共构成 <strong>8 组对照实验</strong>（合计执行 {total_calls} 次单类算法评估）：</p>
+  <p>我们从分类、降维、聚类三个方向中选择了<strong>降维（PCA）</strong>和<strong>聚类（K-Means）</strong>，每个方向均完成两种规模的任务，并分别以标准模式和 PTC 模式运行，共构成 <strong>8 组对照实验</strong>（合计执行 {total_calls} 次单类业务算法）：</p>
   <ul>
     <li><strong>专项任务（任务 2.1、3.1）</strong>：仅针对动作片（<code>Action</code>）偏好用户执行 1 次独立分析，调用 1 次业务工具、返回 1 份完整报告，用来观察小规模、无循环场景下的开销差异。</li>
     <li><strong>批量任务（任务 2.2、3.2）</strong>：依次对 <code>Action, Adventure, Animation, Comedy, Crime, Drama, Horror, Romance, Sci-Fi, Thriller</code> 十种电影类型各执行 1 次独立分析（不提供一次性批处理工具），共调用 10 次单类业务工具并汇总为十行表格，用来观察高频重复调用和大量中间明细场景下的开销变化。</li>
@@ -726,7 +726,7 @@ def build_html(root, dsh_dir=None):
   <h3>1.3 数据口径、沙箱实现与公平控制</h3>
   <p>两个方向复用第一轮清洗后的 MovieLens 1M 数据，仅取训练截止时间 <code>T1</code>（2000-11-30 23:59:59 UTC）之前的 {split['train_ratings']:,} 条有效评分，筛选总评分不少于 20 条且至少打过一次高分（≥4 分）的 {sum(sizes):,} 名用户。每位用户的 18 维画像按 18 种电影类型的高分次数占比计算（多类型分别计数、按类型英文名升序排列、不做逐维标准化）。所有用户按编号升序并以随机种子 42 打乱后，按 64% / 16% / 20% 固定划分为<strong>拟合集 {sizes[0]:,} 人、验证集 {sizes[1]:,} 人、测试集 {sizes[2]:,} 人</strong>；分析某一电影类型时，在三组内各自筛选该类型高分次数不少于 5 次的用户，同一用户可归属多类，但不跨训练与测试泄露。</p>
 
-  <p>同一任务下，两种模式使用完全相同的提示词（完整系统提示词、任务提示词与工具定义见文末附录及在线系统「实验提示词与工具定义」栏）、模型（{model_full_html}，<code>temperature={config['temperature']}</code>，单轮输出上限 <code>{config['max_tokens']}</code>，与第五章 DeepSeek Harness 实测严格同模型）、数据划分与底层单类评估工具，每组均在新对话中独立重算并落盘保存完整报告、模型与抽查明细。PTC 运行时基于独立的 Node 22 隔离沙箱子进程构建（编译并真实执行 TypeScript，禁用文件系统、子进程、网络与动态求值，仅通过异步接口暴露单类评估函数），支持标准 TypeScript 类型标注、辅助函数、异常处理与数组筛选聚合。Token 统计直接累加每轮 API 返回的真实输入与输出用量（含思考模型的推理输出 Token），不估算替代。</p>
+  <p>同一任务下，两种模式使用完全相同的提示词（完整系统提示词、任务提示词与工具定义见文末附录及在线系统「实验提示词与工具定义」栏）、模型（{model_full_html}，<code>temperature={config['temperature']}</code>，单轮输出上限 <code>{config['max_tokens']}</code>，与第五章 DeepSeek Harness 实测严格同模型）、数据划分与底层单类业务算法工具，每组均在新对话中独立重算并落盘保存完整报告、模型与抽查明细。PTC 运行时基于独立的 Node 22 隔离沙箱子进程构建（编译并真实执行 TypeScript，禁用文件系统、子进程、网络与动态求值，仅通过异步接口暴露单类业务函数），支持标准 TypeScript 类型标注、辅助函数、异常处理与数组筛选聚合。Token 统计直接累加每轮 API 返回的真实输入与输出用量（含思考模型的推理输出 Token），不估算替代。</p>
 </section>
 
 <section class="page-break">
@@ -760,14 +760,14 @@ def build_html(root, dsh_dir=None):
     <thead>
       <tr>
         <th class="left">实验任务</th><th>模式</th><th>输入</th><th>输出</th><th>总 Token</th>
-        <th>请求轮数</th><th>工具调用数</th><th>算法评估数</th><th>回传(KB)</th><th>节省率</th>
+        <th>请求轮数</th><th>工具调用数</th><th>业务执行数</th><th>回传(KB)</th><th>节省率</th>
       </tr>
     </thead>
     <tbody>
       {''.join(t1_rows)}
     </tbody>
   </table>
-  <p class="fig-note">说明：“请求轮数”指与大模型 API 往返的轮数；“工具调用数”指模型在回复中发出的接口调用次数；“算法评估数”指底层单类 PCA 或 K-Means 实际运行次数；输出 Token 包含思考模型的推理 Token。回传大小按工具返回 UTF-8 字节数除以 1024 计算。</p>
+  <p class="fig-note">说明：“请求轮数”指与大模型 API 往返的轮数；“工具调用数”指模型在回复中发出的接口调用次数；“业务执行数”指底层单类 PCA 或 K-Means 完整业务算法实际运行次数；输出 Token 包含思考模型的推理 Token。回传大小按工具返回 UTF-8 字节数除以 1024 计算。</p>
 
   <h3>2.2 为什么 PTC 有时省近九成、有时反而更费 Token？</h3>
   <p>表 1 呈现出两种截然不同的结果：在无语法重试的三项任务（2.1、2.2、3.1）中，PTC 合计节省 <strong>{pct(clean_save)}</strong>（其中十类 PCA 批量节省 <strong>{pct(pairs[1]['saving'])}</strong>）；但在任务 3.2 中，PTC 反而比标准模式多用了 <strong>76.96%</strong> 的 Token。这种分化恰好揭示了思考模型使用 PTC 的正反两面机制：</p>
@@ -781,7 +781,7 @@ def build_html(root, dsh_dir=None):
   <table>
     <caption>表 2　两项十类批量任务（2.2 与 3.2）逐轮请求与开销对比</caption>
     <thead>
-      <tr><th class="left">批量任务</th><th>模式</th><th>轮次</th><th>本轮输入</th><th>本轮输出</th><th>工具数</th><th>评估数</th><th>本轮状态</th></tr>
+      <tr><th class="left">批量任务</th><th>模式</th><th>轮次</th><th>本轮输入</th><th>本轮输出</th><th>工具数</th><th>业务次数</th><th>本轮状态</th></tr>
     </thead>
     <tbody>
       {''.join(t2_rows)}
