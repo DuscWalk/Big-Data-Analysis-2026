@@ -32,11 +32,14 @@ class CompatibleModel:
         self.settings, self.transport = settings, transport
 
     def payload(self, messages, definitions):
-        return {
+        body = {
             "model": self.settings.model_name, "messages": messages, "tools": definitions,
             "tool_choice": "auto", "parallel_tool_calls": False, "stream": False,
             "temperature": 0, "max_tokens": self.settings.max_tokens,
         }
+        if self.settings.reasoning_effort:
+            body["reasoning_effort"] = self.settings.reasoning_effort
+        return body
 
     def complete(self, payload):
         if not self.settings.configured:

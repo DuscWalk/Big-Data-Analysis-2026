@@ -105,15 +105,15 @@ class HarnessWebTests(unittest.TestCase):
                     backup_url=url, backup_name='chat-model', backup_api_key='fixture-key')))
                 return TestClient(app)
 
-            self.assertEqual(client('https://www.aidjapi.top/v1').get('/api/v1/harness').json()['missing'], 'data')
+            self.assertEqual(client('https://api.deepseek.com/v1').get('/api/v1/harness').json()['missing'], 'data')
             directory = Path(tmp) / 'harness/input'
             directory.mkdir(parents=True)
             for name in ['profiles.npz', 'split.json']:
                 (directory / name).touch()
             # A key for some other service is never sent to the experiment's provider.
             self.assertEqual(client('https://example.org/v1').get('/api/v1/harness').json()['missing'], 'key')
-            self.assertEqual(saved_key(Settings(model_url='http://www.aidjapi.top/v1', model_api_key='fixture-key')), '')
-            site = client('https://www.aidjapi.top/v1')
+            self.assertEqual(saved_key(Settings(model_url='http://api.deepseek.com/v1', model_api_key='fixture-key')), '')
+            site = client('https://api.deepseek.com/v1')
             self.assertEqual(site.get('/api/v1/harness').json(), {'live': True, 'missing': None, 'code': False, 'pdf': False})
             body = dict(case='2.2', mode='both', confirmed=True)
             with patch('movielens_agent.api.harness.ThreadPoolExecutor.submit') as submit:

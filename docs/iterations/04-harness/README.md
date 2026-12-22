@@ -10,11 +10,11 @@
 export PYTHONPATH=src
 python -m unittest discover -s tests -p 'test_iteration04.py' -v
 python -m movielens_agent.harness prepare --root "$ROOT" --manifest "$MANIFEST"
-python -m movielens_agent.harness run --root "$ROOT" --model "$MODEL"
+python -m movielens_agent.harness run --root "$ROOT" --url https://api.deepseek.com/v1 --model deepseek-flash --reasoning-effort max --max-tokens 16384
 python -m movielens_agent.harness verify --root "$ROOT"
 ```
 
-指定接口为 `https://www.aidjapi.top/v1`。使用隐藏输入、SSH 标准输入或远端进程变量 `HARNESS_API_KEY`；不把密钥写入命令、跟踪、仓库或报告。`--case 2.1 --mode standard` 可以先做一组，之后全量命令自动跳过已留下 `result.json` 的组。失败目录需要单独归档，保留已发生的调用和失败原因。变更模型或代码后新建整套实验，不拼接不同配置的结果。
+支持通过 `--url`、`--model`、`--reasoning-effort` 与 `--max-tokens` 指定任意兼容 OpenAI Chat Completions 协议的服务端（正式实验使用 DeepSeek 官方接口 `https://api.deepseek.com/v1`，与 DeepSeek Harness 实测保持严格同模型）。使用隐藏输入、SSH 标准输入或远端进程变量 `HARNESS_API_KEY`；不把密钥写入命令、跟踪、仓库或报告。`--case 2.1 --mode standard` 可以先做一组，之后全量命令自动跳过已留下 `result.json` 的组。失败目录需要单独归档，保留已发生的调用和失败原因。变更模型或代码后新建整套实验，不拼接不同配置的结果。
 
 ## 口径和证据
 
@@ -26,26 +26,37 @@ python -m movielens_agent.harness verify --root "$ROOT"
 
 ## 第 35 组实测与报告复现
 
-本轮在华为云以 `gpt-6.2-sol`（无工具隐藏输入注入的模型路由）执行；温度 0，每轮上限 4096。固定清洗数据截至 T1 有 746,139 条评分，画像 5,044 人，拟合 / 验证 / 测试为 3,228 / 807 / 1,009。七项离线契约与沙箱安全测试通过。所有 44 次业务评估均完成，22 对报告、模型与明细数组相符，8 份模型回答与工具摘要逐项一致。单次实验不外推为普遍降幅。
+本轮在华为云以 DeepSeek 官方 API 的 `DeepSeek-V4.1-Flash Max`（模型标识 `deepseek-flash`，`reasoning_effort=max`，温度 0，每轮上限 16384）执行，与下文 DeepSeek Harness 桌面端实测严格同模型。固定清洗数据截至 T1 有 746,139 条评分，画像 5,044 人，拟合 / 验证 / 测试为 3,228 / 807 / 1,009。所有 44 次业务评估均完成，22 对报告、模型与明细数组完全一致，8 份模型回答与工具摘要逐项零差异。
 
 | 任务 | 标准输入 / 输出 / 总量 | PTC 输入 / 输出 / 总量 | 总量节省率 |
 | --- | ---: | ---: | ---: |
-| 2.1 PCA 专项 | 3476 / 109 / 3585 | 1083 / 223 / 1306 | 63.57% |
-| 2.2 PCA 批量 | 162579 / 1043 / 163622 | 1917 / 1003 / 2920 | 98.22% |
-| 3.1 K-Means 专项 | 2078 / 118 / 2196 | 1055 / 186 / 1241 | 43.49% |
-| 3.2 K-Means 批量 | 86600 / 1129 / 87729 | 2144 / 1222 / 3366 | 96.16% |
+| 2.1 PCA 专项 | 4,018 / 179 / 4,197 | 1,733 / 455 / 2,188 | 47.87% |
+| 2.2 PCA 批量 | 30,614 / 1,325 / 31,939 | 2,577 / 1,257 / 3,834 | 88.00% |
+| 3.1 K-Means 专项 | 2,595 / 249 / 2,844 | 1,635 / 355 / 1,990 | 30.03% |
+| 3.2 K-Means 批量 | 16,735 / 2,420 / 19,155 | 22,403 / 11,494 / 33,897 | -76.96% |
 
-PCA 十类有九类测试保留率达标。Comedy 的测试保留率 79.98%，按规范保留“需复核”。K-Means 的负轮廓仅作抽查提示。完整模型、划分和逐用户数组保留在远端私有实验目录。生成报告需在远端完整实验目录下使用 `scripts/harness/report.py`，依赖 ReportLab 5.1.3、Pillow 13.0.0 和文泉驿正黑字体（TTC）。
+标准模式在 `DeepSeek-V4.1-Flash Max` 下支持单轮并行发出 10 类调用（2 轮完成），无重试的三项任务（2.1、2.2、3.1）通过裁剪中间明细合计节省 79.45%；任务 3.2 的 PTC 模式因思考模型过度生成 177 行防御代码且首轮出现 1 处语法错被沙箱拦截退回（零算法浪费），3 轮重传两版长脚本导致用量反超（-76.96%），四项总计由 58,135 降至 41,909（整体节省 27.91%）。
+
+PCA 十类有九类测试保留率达标。Comedy 的测试保留率 79.98%，按规范保留“需复核”。K-Means 的负轮廓仅作抽查提示。完整模型、划分和逐用户数组保留在远端私有实验目录。生成报告需在远端完整实验目录下使用 `scripts/harness/report.py`（通过 HTML + Playwright Chromium 排版输出 A4 PDF，依赖 Noto Sans CJK 字体与 Pillow）。
 
 ```bash
-PYTHONPATH=src python scripts/harness/report.py "$ROOT" "$WQY_ZENHEI_TTC" deliver
+PYTHONPATH=src "$BROWSER_PYTHON" scripts/harness/report.py "$ROOT" deliver [--dsh-dir dsh]
 ```
 
-`deliver/35.pdf` 是提交稿；轻量证据包提供真实报告、模型返回、轨迹、汇总表及校验值，不含原始评分数据、密钥和模型权重。
+`deliver/35.pdf` 为提交稿（附 `--dsh-dir` 时包含 DeepSeek Harness 实测对照）；轻量证据包提供真实报告、模型返回、轨迹、汇总表、DeepSeek Harness 截图及校验值，不含原始评分数据、密钥和模型权重。
+
+### DeepSeek Harness 附加探索（`DeepSeek-V4.1-Flash Max`）
+
+| 任务 | 标准模式 | PTC 模式 | 相对标准 |
+| --- | --- | --- | --- |
+| 2.1 单类 PCA | 28 步 / 1 分 52 秒 / 1.3M tok / 6% | 39 步 / 3 分 34 秒 / 2.0M tok / 8% | +53.8% |
+| 2.2 十类批量 | 47 步 / 3 分 01 秒 / 4.0M tok / 14% | 29 步 / 1 分 15 秒 / 1.8M tok / 10% | -55.0% |
+
+通用 Agent 的 PTC 系统提示词固定开销更高，单类任务缺乏循环摊薄空间且多出校验步数；十类批量中 PTC 步数减少 38%、耗时减少 58%、累计用量减少 55%，两模式 10 类结果均与自建实验一致。
 
 ## 演示入口：打开网站 → 调用对照
 
-打开主站，在左侧栏点「调用对照」，或直接访问 `/harness`。不需要启动脚本、隧道窗口或授权码；服务器开着就能用，入口密码见[公网访问](../../deployment/public-access.md)。现场运行使用「模型设置」里已保存的 `www.aidjapi.top` 密钥，固定由 `gpt-6.2-sol` 回答；没有这个密钥时页面会带你去设置。
+打开主站，在左侧栏点「调用对照」，或直接访问 `/harness`。不需要启动脚本、隧道窗口或授权码；服务器开着就能用，入口密码见[公网访问](../../deployment/public-access.md)。现场运行使用「模型设置」里已保存的 `api.deepseek.com` 密钥，固定由 `DeepSeek-V4.1-Flash Max`（`deepseek-flash`，`reasoning_effort=max`）回答；没有这个密钥时页面会带你去设置。
 
 首次启用时，在服务器的 `shared/harness/` 放好 `input/split.json`、`input/profiles.npz` 和可选的 `35.pdf`（从已有演示目录复制，或用 `python -m movielens_agent.harness prepare --root shared/harness --manifest …` 重建）。同一时间只跑一次，24 小时内最多 20 次；每次运行的记录保存在 `shared/harness/demo-*`。
 

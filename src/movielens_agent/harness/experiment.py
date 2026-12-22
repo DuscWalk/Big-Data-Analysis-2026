@@ -101,12 +101,15 @@ def check_answer(text, expected):
 
 
 def metadata(directory, model):
-    return {'model': model.settings.model_name, 'temperature': 0, 'max_tokens': model.settings.max_tokens,
+    meta = {'model': model.settings.model_name, 'temperature': 0, 'max_tokens': model.settings.max_tokens,
             'split_sha256': sha(directory / 'input/split.json'),
             'python': platform.python_version(), 'numpy': np.__version__, 'scipy': scipy.__version__,
             'sklearn': sklearn.__version__, 'kmeans': PARAMS, 'ptc_runtime': 'node-vm-ts-sandbox',
             'code': {p.name: sha(p) for p in sorted(Path(__file__).parent.iterdir())
                      if p.suffix in ('.py', '.cjs')}}
+    if getattr(model.settings, 'reasoning_effort', None):
+        meta['reasoning_effort'] = model.settings.reasoning_effort
+    return meta
 
 
 def run_case(root, case, mode, data, model):

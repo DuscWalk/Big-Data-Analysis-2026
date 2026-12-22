@@ -176,7 +176,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
   $("history-tab").onclick = () => select(task, true);
   $("mode").onchange = () => select(task, false);
   run.onclick = () => {
-    $("target").textContent = `${tasks[task][0]}，${$("mode").value === "both" ? "标准调用和 PTC 各运行一次" : "只运行" + ($("mode").value === "ptc" ? " PTC" : "标准调用")}，模型 gpt-6.2-sol。`;
+    $("target").textContent = `${tasks[task][0]}，${$("mode").value === "both" ? "标准调用和 PTC 各运行一次" : "只运行" + ($("mode").value === "ptc" ? " PTC" : "标准调用")}，模型 DeepSeek-V4.1-Flash Max（deepseek-flash）。`;
     dialog.showModal();
   };
   $("cancel").onclick = () => dialog.close();
@@ -220,7 +220,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     ready = capabilities.live && window.isSecureContext;
     needsKey = capabilities.missing === "key";
     $("code-field").hidden = !capabilities.code; $("code").required = capabilities.code;
-    service = needsKey ? "现场运行使用 gpt-6.2-sol，请先在模型设置里填写 www.aidjapi.top 的密钥。" :
+    service = needsKey ? "现场运行使用 DeepSeek-V4.1-Flash Max，请先在模型设置里填写 api.deepseek.com 的密钥。" :
       capabilities.missing ? "服务器上没有用户画像，不能现场运行。历史记录可以查看。" : !window.isSecureContext ?
       "现场运行需要安全连接，请改用 https 开头的网址。" : "";
     const ticket = sessionStorage.getItem(key);
