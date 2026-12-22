@@ -88,7 +88,7 @@ def exercise(url, workspace):
         page.locator('#history-tab').click()
         expect(page.locator('#headline')).to_contain_text(save22)
         page.locator('[data-case="3.2"]').click()
-        expect(page.locator('#drill')).to_contain_text('分成 2 群')
+        expect(page.locator('#drill')).to_contain_text('聚为 2 簇')
         page.locator('#live-tab').click()
         expect(page.locator('#run')).to_be_disabled()
         expect(page.locator('#experiment')).to_contain_text('十类降维')
