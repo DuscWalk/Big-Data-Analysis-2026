@@ -5,10 +5,12 @@ On the normal site a run uses the model service already saved under 模型设置
 and then asks for its own operator code. Reading the archive never opens a task or talks to a model.
 """
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -112,6 +114,61 @@ def snapshot(root, case, modes):
     return data
 
 
+RUN_ID = re.compile(r'^demo-[A-Za-z0-9_-]{1,64}$')
+
+
+def discover_run(folder):
+    """Identify the completed case and modes inside a single demo-* directory."""
+    from ..harness.experiment import CASES, MODES
+
+    found = []
+    for case in CASES:
+        modes = tuple(m for m in MODES if (folder / f'{case}-{m}' / 'result.json').is_file())
+        if modes:
+            found.append((case, modes))
+    if len(found) != 1:
+        return None
+    return found[0]
+
+
+def completed_runs(root, limit=30):
+    """List verified completed demo-* runs stored on disk, newest first."""
+    if not root or not root.is_dir():
+        return []
+    entries = []
+    for folder in root.iterdir():
+        if not folder.is_dir() or not RUN_ID.match(folder.name):
+            continue
+        found = discover_run(folder)
+        if not found:
+            continue
+        case, modes = found
+        try:
+            finished_ts = max((folder / f'{case}-{m}' / 'result.json').stat().st_mtime for m in modes)
+            results = {m: json.loads((folder / f'{case}-{m}' / 'result.json').read_text(encoding='utf-8')) for m in modes}
+            req = json.loads((folder / f'{case}-{modes[0]}' / 'request.json').read_text(encoding='utf-8'))
+            cfg = req.get('config') or {}
+            std_tok = results['standard']['usage']['total_tokens'] if 'standard' in results else None
+            ptc_tok = results['ptc']['usage']['total_tokens'] if 'ptc' in results else None
+            saving = (1 - ptc_tok / std_tok) if (std_tok and ptc_tok is not None) else None
+            entries.append((finished_ts, {
+                'id': folder.name,
+                'case': case,
+                'mode': 'both' if len(modes) == 2 else modes[0],
+                'modes': list(modes),
+                'finished_at': datetime.fromtimestamp(finished_ts, timezone.utc).isoformat(),
+                'model': cfg.get('model', ''),
+                'reasoning_effort': cfg.get('reasoning_effort'),
+                'standard_tokens': std_tok,
+                'ptc_tokens': ptc_tok,
+                'saving': saving,
+            }))
+        except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+            continue
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [item for _, item in entries[:limit]]
+
+
 def execute(root, case, mode, modes, key):
     command = [sys.executable, '-m', 'movielens_agent.harness', 'run', '--root', str(root),
                '--case', case, '--url', 'https://api.deepseek.com/v1', '--model', 'deepseek-flash',
@@ -203,6 +260,10 @@ def install_harness(app, web, preferences=None):
             jobs[body.ticket] = (time.time(), body.case, body.mode, modes, run, future)
             return {'accepted': True}
 
+    @app.get('/api/v1/harness/runs')
+    def list_runs():
+        return {'items': completed_runs(root)}
+
     @app.get('/api/v1/harness/runs/current')
     def progress(x_harness_ticket: str = Header(default='')):
         # A random per-run bearer capability is never placed in URLs, access logs or the catalog.
@@ -217,3 +278,27 @@ def install_harness(app, web, preferences=None):
         failed = future.done() and future.exception() is not None
         counts = {arm: live_state(run / f'{case}-{arm}') for arm in modes}
         return state | {'status': 'failed' if failed else 'running', 'counts': counts}
+
+    @app.get('/api/v1/harness/runs/{run_id}')
+    def saved_run(run_id: str):
+        if not root or not RUN_ID.match(run_id):
+            raise HTTPException(404, '找不到这条运行记录。')
+        folder = (root / run_id).resolve()
+        if folder.parent != root.resolve() or not folder.is_dir():
+            raise HTTPException(404, '找不到这条运行记录。')
+        found = discover_run(folder)
+        if not found:
+            raise HTTPException(404, '这条运行记录未完成或已损坏。')
+        case, modes = found
+        try:
+            finished_ts = max((folder / f'{case}-{m}' / 'result.json').stat().st_mtime for m in modes)
+            data = snapshot(folder, case, modes)
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(404, '这条运行记录未能通过一致性校验。') from None
+        return {
+            'id': run_id,
+            'case': case,
+            'mode': 'both' if len(modes) == 2 else modes[0],
+            'finished_at': datetime.fromtimestamp(finished_ts, timezone.utc).isoformat(),
+            'data': data,
+        }

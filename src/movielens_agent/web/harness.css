@@ -103,6 +103,21 @@
 .volume i { min-width: 1px; background: var(--mode); }
 #records { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-top: 10px; }
 
+/* Recent live runs list & Prompt viewer */
+#recent .recent-list { display: grid; gap: 10px; }
+.recent-row { display: grid; grid-template-columns: minmax(0, 1.3fr) auto auto auto; align-items: center; gap: 8px 18px; width: 100%; padding: 13px 18px; border-radius: 14px; background: var(--soft); color: var(--ink); text-align: left; font-weight: 400; border: 2px solid transparent; }
+.recent-row:hover { border-color: var(--line); }
+.recent-row[aria-pressed="true"] { border-color: var(--ink); background: var(--paper); }
+.recent-row strong { display: block; font-size: 16px; }
+.recent-row .meta { display: block; font-size: 13px; color: var(--muted); }
+.recent-row .toks { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prompt-grid { display: grid; gap: 14px; }
+.prompt-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.prompt-card { padding: 14px 18px; border-radius: 14px; background: var(--soft); border-left: 4px solid var(--ink); }
+.prompt-card.ptc { border-left-color: var(--ptc-1); }
+.prompt-card h3 { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
+.prompt-card p { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+
 /* Results */
 #verdict { display: flex; flex-wrap: wrap; gap: 8px; }
 #table tbody tr { cursor: pointer; }
@@ -155,6 +170,7 @@
   .split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
+  .recent-row { grid-template-columns: minmax(0, 1fr) auto; }
   .page { margin-left: 0; padding: 84px 18px 56px; }
   #launcher { flex-direction: column; align-items: stretch; }
   #launcher .actions > * { flex: 1; }

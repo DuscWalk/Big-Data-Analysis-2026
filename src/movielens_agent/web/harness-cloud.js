@@ -11,9 +11,13 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     "3.1": ["单类分群", "把动作片观众分成 2 到 6 群，取轮廓系数最高的分法。"],
     "3.2": ["十类分群", "10 种电影类型各分一次群，群数从 2 到 6 中取轮廓系数最高的。"],
   };
-  let task = "2.2", liveTask = task, history = false, ready = false, busy = false, currentRun = null;
-  let service = "正在连接服务器…", generation = 0, needsKey = false;
-  const results = new Map();
+  let task = "2.2", liveTask = task, view = "live", ready = false, busy = false, currentRun = null;
+  let service = "正在连接服务器…", generation = 0, needsKey = false, activeRecentId = null, recentItems = [];
+  const results = new Map(), recentCache = new Map();
+  const formatTime = iso => {
+    try { return new Date(iso).toLocaleString("zh-CN", {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false}); }
+    catch { return iso || ""; }
+  };
   async function api(path = "", options = {}) {
     const response = await fetch(`/api/v1/harness${path}`, options);
     const body = await response.json();
@@ -29,20 +33,23 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
       job.append(button);
     }
   }
-  function offline() { if (!ready && !busy && !history) needsKey ? message(service, "去模型设置", () => { location.href = "/?settings=models"; }) : message(service, "重新连接", connect); }
+  function offline() { if (!ready && !busy && view === "live") needsKey ? message(service, "去模型设置", () => { location.href = "/?settings=models"; }) : message(service, "重新连接", connect); }
   function controls() {
+    const archiveMode = view === "archive", liveMode = view === "live", recentMode = view === "recent";
     run.disabled = !ready || busy;
     run.textContent = busy ? "运行中" : "开始";
-    savings(history);
+    savings(archiveMode);
     $("mode").disabled = busy;
     buttons.forEach(b => {
-      b.disabled = busy && !history;
+      b.disabled = busy && liveMode;
       b.setAttribute("aria-pressed", String(b.dataset.case === task));
     });
-    $("live-tab").setAttribute("aria-pressed", String(!history));
-    $("history-tab").setAttribute("aria-pressed", String(history));
+    $("live-tab").setAttribute("aria-pressed", String(liveMode));
+    $("recent-tab").setAttribute("aria-pressed", String(recentMode));
+    $("history-tab").setAttribute("aria-pressed", String(archiveMode));
     document.body.dataset.kind = task.startsWith("2.") ? "reduce" : "cluster";
-    $("launcher").hidden = history;
+    $("launcher").hidden = !liveMode;
+    $("recent").hidden = !recentMode;
     $("experiment").textContent = tasks[task][0];
     $("description").textContent = tasks[task][1];
   }
@@ -96,7 +103,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     return box;
   }
   function displayLive() {
-    if (history) return;
+    if (view !== "live") return;
     const mode = $("mode").value;
     const state = currentRun?.case === task && currentRun.mode === mode ? currentRun : null;
     const result = results.get(`${task}:${mode}`);
@@ -111,22 +118,95 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     panel.replaceChildren(...modes.map(arm => draw(arm, state?.counts[arm], task.endsWith(".2") ? 10 : 1)));
     panel.hidden = false;
   }
-  async function select(id, archived) {
+  async function openRecentItem(item, version) {
+    activeRecentId = item.id;
+    renderRecentList();
+    $("notice").textContent = "正在读取该次运行详情…";
+    try {
+      let detail = recentCache.get(item.id);
+      if (!detail) {
+        detail = await api(`/runs/${encodeURIComponent(item.id)}`);
+        recentCache.set(item.id, detail);
+      }
+      if (generation !== version || view !== "recent") return;
+      task = detail.case;
+      controls();
+      show(detail.case, detail.data, `最近运行 · ${formatTime(detail.finished_at)}`);
+    } catch {
+      if (generation === version) $("notice").textContent = "读取该次运行详情失败。";
+    }
+  }
+  function renderRecentList() {
+    const box = $("recent");
+    if (!recentItems.length) {
+      box.replaceChildren(node("p", "还没有已完成的现场运行记录。切到「现场运行」点「开始」即可产生并持久保留记录。", "note"));
+      return;
+    }
+    const list = node("div", "", "recent-list");
+    for (const item of recentItems) {
+      const btn = node("button", "", "recent-row");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(item.id === activeRecentId));
+      const head = node("div", "");
+      const modelTag = item.model ? `${item.model}${item.reasoning_effort ? " / " + item.reasoning_effort : ""}` : "未知模型";
+      head.append(node("strong", `${tasks[item.case]?.[0] || item.case}（${item.case}）`),
+        node("span", `${formatTime(item.finished_at)} · ${modelTag}`, "meta"));
+      const modeBadge = node("span", titles[item.mode] || item.mode, "badge");
+      const tokParts = [];
+      if (item.standard_tokens != null) tokParts.push(`标准 ${item.standard_tokens.toLocaleString("zh-CN")}`);
+      if (item.ptc_tokens != null) tokParts.push(`PTC ${item.ptc_tokens.toLocaleString("zh-CN")}`);
+      const tokEl = node("span", tokParts.join(" · "), "toks");
+      let saveEl;
+      if (item.saving != null) {
+        const s = 100 * item.saving;
+        saveEl = node("span", s >= 0 ? `省 ${s.toFixed(2)}%` : `多用 ${(-s).toFixed(2)}%`, s >= 0 ? "saving" : "flag");
+      } else {
+        saveEl = node("span", "单模式", "meta");
+      }
+      btn.append(head, modeBadge, tokEl, saveEl);
+      btn.onclick = () => {
+        const v = ++generation;
+        openRecentItem(item, v);
+      };
+      list.append(btn);
+    }
+    box.replaceChildren(list);
+  }
+  async function select(id, nextView) {
     const version = ++generation;
     stop();
-    history = archived;
+    view = nextView;
     task = id;
     controls();
     panel.hidden = true;
     $("lab").hidden = true;
-    if (!history) { liveTask = task; displayLive(); offline(); return; }
+    if (view === "live") { liveTask = task; displayLive(); offline(); return; }
     if (!ready && !busy) job.hidden = true;
-    $("notice").textContent = "正在读取历史记录…";
+    if (view === "recent") {
+      $("notice").textContent = "正在读取服务器上的最近运行记录…";
+      try {
+        const resp = await api("/runs");
+        if (generation !== version) return;
+        recentItems = resp.items || [];
+        const picked = recentItems.find(x => x.id === activeRecentId) || recentItems.find(x => x.case === id) || recentItems[0] || null;
+        activeRecentId = picked ? picked.id : null;
+        renderRecentList();
+        if (picked) await openRecentItem(picked, version);
+        else $("notice").textContent = "";
+      } catch {
+        if (generation === version) $("notice").textContent = "读取最近运行记录失败，请确认服务器已开机。";
+      }
+      return;
+    }
+    $("notice").textContent = "正在读取报告基准…";
     try {
       await loadArchive();
-      if (generation === version) show(id);
+      if (generation === version) {
+        savings(true);
+        show(id);
+      }
     } catch {
-      if (generation === version) $("notice").textContent = "历史记录读取失败，仍可现场运行。";
+      if (generation === version) $("notice").textContent = "报告基准读取失败，仍可现场运行。";
     }
   }
   function finish() {
@@ -144,14 +224,14 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
       return;
     }
     liveTask = status.case;
-    if (!history) {
+    if (view === "live") {
       task = status.case;
       $("mode").value = status.mode;
     }
     currentRun = status;
     if (status.status === "running") {
       controls();
-      message(`「${tasks[status.case][0]}」正在运行。`, history ? "查看进度" : null, history ? openLive : null);
+      message(`「${tasks[status.case][0]}」正在运行。`, view !== "live" ? "查看进度" : null, view !== "live" ? openLive : null);
       displayLive();
       setTimeout(() => poll(ticket), 1500);
       return;
@@ -160,21 +240,38 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     if (status.status === "completed") {
       results.set(`${status.case}:${status.mode}`, status.data);
       currentRun = null;
-      message(`「${tasks[status.case][0]}」已完成。`, "查看结果", () => {
+      message(`「${tasks[status.case][0]}」已完成，已自动保存到「最近运行」。`, "查看结果", () => {
         $("mode").value = status.mode;
-        select(status.case, false);
+        select(status.case, "live");
       });
     } else message(`「${tasks[status.case][0]}」未完成，已停止，不会自动重试。`);
     displayLive();
   }
   function openLive() {
     if (currentRun) $("mode").value = currentRun.mode;
-    select(currentRun?.case ?? liveTask, false);
+    select(currentRun?.case ?? liveTask, "live");
   }
-  buttons.forEach(b => { b.onclick = () => select(b.dataset.case, history); });
+  buttons.forEach(b => {
+    b.onclick = () => {
+      if (view === "recent") {
+        const hit = recentItems.find(x => x.case === b.dataset.case);
+        if (hit) {
+          const v = ++generation;
+          openRecentItem(hit, v);
+        } else {
+          task = b.dataset.case;
+          controls();
+          $("notice").textContent = `「${tasks[task][0]}」暂无现场运行记录，可切到「现场运行」执行或看「报告基准」。`;
+        }
+        return;
+      }
+      select(b.dataset.case, view);
+    };
+  });
   $("live-tab").onclick = openLive;
-  $("history-tab").onclick = () => select(task, true);
-  $("mode").onchange = () => select(task, false);
+  $("recent-tab").onclick = () => select(task, "recent");
+  $("history-tab").onclick = () => select(task, "archive");
+  $("mode").onchange = () => select(task, "live");
   run.onclick = () => {
     $("target").textContent = `${tasks[task][0]}，${$("mode").value === "both" ? "标准调用和 PTC 各运行一次" : "只运行" + ($("mode").value === "ptc" ? " PTC" : "标准调用")}，模型 DeepSeek-V4.1-Flash Max（deepseek-flash）。`;
     dialog.showModal();
@@ -183,7 +280,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
   dialog.onclose = () => { $("code").value = ""; };
   $("form").onsubmit = async event => {
     event.preventDefault();
-    if (run.disabled || history) return;
+    if (run.disabled || view !== "live") return;
     const ticket = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2, "0")).join("");
     const mode = $("mode").value;
     const body = JSON.stringify({case: task, mode, ticket, code: $("code").value, confirmed: true});
@@ -191,7 +288,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     sessionStorage.setItem(key, ticket);
     busy = true;
     currentRun = {case: task, mode, counts: {}, status: "running"};
-    select(task, false);
+    select(task, "live");
     message("正在提交…");
     try {
       await api("/runs", {method: "POST", headers: {"Content-Type": "application/json"}, body});
@@ -221,7 +318,7 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     needsKey = capabilities.missing === "key";
     $("code-field").hidden = !capabilities.code; $("code").required = capabilities.code;
     service = needsKey ? "现场运行使用 DeepSeek-V4.1-Flash Max，请先在模型设置里填写 api.deepseek.com 的密钥。" :
-      capabilities.missing ? "服务器上没有用户画像，不能现场运行。历史记录可以查看。" : !window.isSecureContext ?
+      capabilities.missing ? "服务器上没有用户画像，不能现场运行。报告基准可以查看。" : !window.isSecureContext ?
       "现场运行需要安全连接，请改用 https 开头的网址。" : "";
     const ticket = sessionStorage.getItem(key);
     busy = Boolean(ticket);
@@ -230,6 +327,6 @@ window.harnessCloud = ({buttons, show, stop, loadArchive, savings}) => {
     if (ticket) poll(ticket);
     else offline();
   }
-  select(task, false);
+  select(task, "live");
   connect();
 };

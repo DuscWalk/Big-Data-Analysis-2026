@@ -326,7 +326,7 @@ def build_html(root, dsh_dir=None):
             dsh_section = f'''
 <section class="page-break">
   <h2>五、附加探索：同模型下的 DeepSeek Harness 实测对照</h2>
-  <p>为了在<strong>同一模型</strong>下剥离 Harness 框架本身的差异，我们在桌面端 DeepSeek Harness 中同样选用 <code>DeepSeek-V4.1-Flash Max</code>（已开启「显示代码工作视图」），以相同任务要求分别运行了任务 2.1（单类 PCA 专项）与任务 2.2（十类 PCA 批量）的标准模式和 PTC 模式，共 4 组独立会话。</p>
+  <p>为了在<strong>同一模型</strong>下剥离 Harness 框架本身的差异，我们在桌面端 DeepSeek Harness 中同样选用 <code>DeepSeek-V4.1-Flash Max</code>（已开启「显示代码工作视图」），以相同任务要求（完整提示词见文末附录第 4 节）分别运行了任务 2.1（单类 PCA 专项）与任务 2.2（十类 PCA 批量）的标准模式和 PTC 模式，共 4 组独立会话。</p>
 
   <h3>5.1 实测记录与原因分析</h3>
   <table>
@@ -670,25 +670,31 @@ def build_html(root, dsh_dir=None):
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 5px;
-    padding: 7px 10px;
-    margin-bottom: 7px;
+    padding: 5px 9px;
+    margin-bottom: 5px;
     break-inside: avoid;
   }}
   .prompt-label {{
-    font-size: 8.8pt;
+    font-size: 8.3pt;
     font-weight: 700;
     color: #16324f;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
   }}
   .prompt-text {{
-    font-size: 8.4pt;
-    line-height: 1.55;
+    font-size: 7.8pt;
+    line-height: 1.45;
     color: #334155;
     margin: 0;
     text-align: left;
     word-break: break-word;
     overflow-wrap: anywhere;
   }}
+  .appendix h2 {{ margin: 0 0 5px 0; }}
+  .appendix h3 {{ margin: 6px 0 3px 0; font-size: 9.6pt; }}
+  .appendix p {{ margin: 0 0 4px 0; font-size: 8.4pt; line-height: 1.45; }}
+  .appendix .prompt-block {{ padding: 4px 8px; margin-bottom: 4px; }}
+  .appendix .prompt-label {{ font-size: 7.8pt; margin-bottom: 1px; }}
+  .appendix .prompt-text {{ font-size: 7.3pt; line-height: 1.36; }}
   .keep-block {{ break-inside: avoid; }}
   .page-break {{ break-before: page; }}
 </style>
@@ -720,7 +726,7 @@ def build_html(root, dsh_dir=None):
   <h3>1.3 数据口径、沙箱实现与公平控制</h3>
   <p>两个方向复用第一轮清洗后的 MovieLens 1M 数据，仅取训练截止时间 <code>T1</code>（2000-11-30 23:59:59 UTC）之前的 {split['train_ratings']:,} 条有效评分，筛选总评分不少于 20 条且至少打过一次高分（≥4 分）的 {sum(sizes):,} 名用户。每位用户的 18 维画像按 18 种电影类型的高分次数占比计算（多类型分别计数、按类型英文名升序排列、不做逐维标准化）。所有用户按编号升序并以随机种子 42 打乱后，按 64% / 16% / 20% 固定划分为<strong>拟合集 {sizes[0]:,} 人、验证集 {sizes[1]:,} 人、测试集 {sizes[2]:,} 人</strong>；分析某一电影类型时，在三组内各自筛选该类型高分次数不少于 5 次的用户，同一用户可归属多类，但不跨训练与测试泄露。</p>
 
-  <p>同一任务下，两种模式使用完全相同的提示词、模型（{model_full_html}，<code>temperature={config['temperature']}</code>，单轮输出上限 <code>{config['max_tokens']}</code>，与第五章 DeepSeek Harness 实测严格同模型）、数据划分与底层单类评估工具，每组均在新对话中独立重算并落盘保存完整报告、模型与抽查明细。PTC 运行时基于独立的 Node 22 隔离沙箱子进程构建（编译并真实执行 TypeScript，禁用文件系统、子进程、网络与动态求值，仅通过异步接口暴露单类评估函数），支持标准 TypeScript 类型标注、辅助函数、异常处理与数组筛选聚合。Token 统计直接累加每轮 API 返回的真实输入与输出用量（含思考模型的推理输出 Token），不估算替代。</p>
+  <p>同一任务下，两种模式使用完全相同的提示词（完整系统提示词、任务提示词与工具定义见文末附录及在线系统「实验提示词与工具定义」栏）、模型（{model_full_html}，<code>temperature={config['temperature']}</code>，单轮输出上限 <code>{config['max_tokens']}</code>，与第五章 DeepSeek Harness 实测严格同模型）、数据划分与底层单类评估工具，每组均在新对话中独立重算并落盘保存完整报告、模型与抽查明细。PTC 运行时基于独立的 Node 22 隔离沙箱子进程构建（编译并真实执行 TypeScript，禁用文件系统、子进程、网络与动态求值，仅通过异步接口暴露单类评估函数），支持标准 TypeScript 类型标注、辅助函数、异常处理与数组筛选聚合。Token 统计直接累加每轮 API 返回的真实输入与输出用量（含思考模型的推理输出 Token），不估算替代。</p>
 </section>
 
 <section class="page-break">
@@ -889,20 +895,30 @@ def build_html(root, dsh_dir=None):
 
 {dsh_section}
 
-<section class="page-break">
+<section class="page-break appendix">
   <h2>附录：实验提示词（Prompt）与工具定义</h2>
-  <p>以下所有提示词与工具说明均直接读取自本次八组实验的实际请求记录。同一任务下，标准模式与 PTC 模式使用完全相同的系统提示词与用户提示词。</p>
+  <p>以下第 1～3 节直接读取自本次自建可控 Harness 八组实验的实际请求记录（同一任务下，标准模式与 PTC 模式使用完全相同的系统与用户提示词）；第 4 节为第五章 DeepSeek Harness 实测所使用的任务提示词（标准与 PTC 会话一致）。</p>
 
-  <h3>1. 八组共用的系统提示词</h3>
+  <h3>1. 自建可控 Harness 共用的系统提示词</h3>
   <div class="prompt-block">
     <p class="prompt-text">{escape(sys_prompt)}</p>
   </div>
 
-  <h3>2. 四项任务的用户提示词</h3>
+  <h3>2. 自建可控 Harness 四项任务的用户提示词</h3>
   {''.join(task_prompts)}
 
-  <h3>3. 两种模式的工具接口说明</h3>
+  <h3>3. 自建可控 Harness 两种模式的工具接口说明</h3>
   {''.join(tool_descs)}
+
+  <h3>4. DeepSeek Harness 附加探索提示词（任务 2.1 &amp; 2.2）</h3>
+  <div class="prompt-block">
+    <div class="prompt-label">DeepSeek Harness · 任务 2.1（单类 PCA 专项，标准与 PTC 共用）</div>
+    <p class="prompt-text">请完成大数据分析第四次作业的「任务 2.1：专项降维」（仅 Action 动作片偏好用户）：1. 数据来源：使用与 2.1.csv 对应的同一份清洗画像，在 WSL humanlm 环境中调用项目 movielens_agent.harness.tools 对 &apos;Action&apos; 执行一次单类 PCA 降维评估（6 个候选维数 2,4,6,8,10,12，选累计解释方差比与验证近邻保留率均 &gt;=80% 的最小维数，计算测试近邻保留率、重构 RMSE 与 32 人抽查明细，输出完整 JSON 报告）。2. 注意：不要修改仓库文件，临时输出写到系统临时目录。3. 最终汇总输出：拟合/验证/测试人数、候选维数对比表、推荐维数、压缩比例、测试保留率、重构 RMSE、验收状态、回退候选数、抽查人数及最差用户与保留数。</p>
+  </div>
+  <div class="prompt-block">
+    <div class="prompt-label">DeepSeek Harness · 任务 2.2（十类 PCA 批量，标准与 PTC 共用）</div>
+    <p class="prompt-text">请完成大数据分析第四次作业的「任务 2.2：批量降维与近邻验收」，依次对 Action, Adventure, Animation, Comedy, Crime, Drama, Horror, Romance, Sci-Fi, Thriller 十种电影类型各执行一次独立的单类 PCA 评估。要求：1. 每次调用只处理 1 个电影类型，严格按上述顺序共执行 10 次单类评估（不要写一次性遍历 10 类的单次批处理脚本替代 10 次调用），每次输出该类型完整报告（含 summary、6 个候选维数和 32 人抽查明细）。2. 不修改仓库源码。3. 汇总为 10 行表格（类型、拟合/验证/测试人数、推荐维数、压缩比例、测试保留率、重构 RMSE、验收状态、回退候选数、抽查人数、最差用户与保留数），并指出未通过 80% 验收门槛的类型及原因。</p>
+  </div>
 </section>
 
 </body>
