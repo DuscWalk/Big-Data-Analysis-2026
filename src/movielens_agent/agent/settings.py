@@ -24,7 +24,8 @@ class Settings(Contract):
     max_rounds: int = Field(default=6, ge=1, le=12)
     max_calls: int = Field(default=12, ge=1, le=24)
     max_context_chars: int = Field(default=100000, ge=4096, le=250000)
-    max_tokens: int = Field(default=4096, ge=64, le=8192)
+    max_tokens: int = Field(default=4096, ge=64, le=32768)
+    reasoning_effort: str | None = None
     default_dataset_id: str = "ml-1m.raw"
     default_dataset_version: str | None = None
     tool_call_parser: str | None = None

@@ -240,7 +240,8 @@
   }
   function records() {
     const {config} = arms()[0].request, item = current, name = caseName(task);
-    $("records").replaceChildren(`模型 ${config.model}，温度 ${config.temperature}，每轮输出上限 ${count(config.max_tokens)} Token。`,
+    const effort = config.reasoning_effort ? `（reasoning_effort=${config.reasoning_effort}）` : "";
+    $("records").replaceChildren(`模型 ${config.model}${effort}，温度 ${config.temperature}，每轮输出上限 ${count(config.max_tokens)} Token。`,
       words.rawDownload("下载原始记录", `${name}-原始记录.json`, async () => item));
   }
 
@@ -371,12 +372,13 @@
   function savings(visible) {
     for (const b of buttons) {
       const item = visible && archive[b.dataset.case];
-      b.querySelector(".case-saving").textContent = item ? `省 ${(100 * saving(item)).toFixed(0)}%` : "";
+      const s = item ? saving(item) : 0;
+      b.querySelector(".case-saving").textContent = item ? (s >= 0 ? `省 ${(100 * s).toFixed(0)}%` : `多 ${(100 * -s).toFixed(0)}%`) : "";
     }
   }
   function overview() {
     let base = 0, ptc = 0;
-    const max = Math.max(...Object.values(archive).map(item => tokens(item.standard)));
+    const max = Math.max(...Object.values(archive).flatMap(item => [tokens(item.standard), tokens(item.ptc)]));
     const values = buttons.map(b => {
       const id = b.dataset.case, item = archive[id], pair = el("div", undefined, "pair");
       base += tokens(item.standard);

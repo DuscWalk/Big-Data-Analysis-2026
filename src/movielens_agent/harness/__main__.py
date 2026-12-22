@@ -17,6 +17,9 @@ def main():
     parser.add_argument('--root', type=Path, required=True, help='New, private experiment directory')
     parser.add_argument('--manifest', type=Path, help='Iteration 1 dataset-manifest.json (prepare only)')
     parser.add_argument('--model', help='Exact model name of the selected provider; required for run')
+    parser.add_argument('--url', default='https://www.aidjapi.top/v1', help='OpenAI-compatible API base URL')
+    parser.add_argument('--reasoning-effort', default=None, help='Optional reasoning_effort level (e.g. max)')
+    parser.add_argument('--max-tokens', type=int, default=4096, help='Per-request max_tokens budget')
     parser.add_argument('--case', choices=CASES)
     parser.add_argument('--mode', choices=MODES)
     args = parser.parse_args()
@@ -39,9 +42,9 @@ def main():
         key = getpass.getpass('API key (not saved): ') if sys.stdin.isatty() else sys.stdin.readline()
     if not key.strip():
         parser.error('Missing API key')
-    settings = Settings(model_url='https://www.aidjapi.top/v1', model_provider='primary',
-                        model_name=args.model, model_api_key=key.strip(), max_tokens=4096,
-                        model_timeout=180, max_calls=12)
+    settings = Settings(model_url=args.url, model_provider='primary',
+                        model_name=args.model, model_api_key=key.strip(), max_tokens=args.max_tokens,
+                        reasoning_effort=args.reasoning_effort, model_timeout=180, max_calls=12)
     client = CompatibleModel(settings)
     for case in ([args.case] if args.case else CASES):
         for mode in ([args.mode] if args.mode else MODES):

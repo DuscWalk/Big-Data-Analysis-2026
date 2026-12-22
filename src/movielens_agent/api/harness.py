@@ -26,7 +26,7 @@ from pydantic import Field, SecretStr
 from ..contracts import Contract
 
 
-SERVICE = 'www.aidjapi.top'  # The formal experiment and every live run use this provider.
+SERVICE = 'api.deepseek.com'  # The formal experiment and every live run use this provider.
 
 
 class RunRequest(Contract):
@@ -114,14 +114,18 @@ def snapshot(root, case, modes):
 
 def execute(root, case, mode, modes, key):
     command = [sys.executable, '-m', 'movielens_agent.harness', 'run', '--root', str(root),
-               '--case', case, '--model', 'gpt-6.2-sol']
+               '--case', case, '--url', 'https://api.deepseek.com/v1', '--model', 'deepseek-flash',
+               '--reasoning-effort', 'max', '--max-tokens', '16384']
     if mode != 'both':
         command.extend(['--mode', mode])
+    path = os.environ.get('PATH', '/usr/bin:/bin')
+    if '/usr/local/bin' not in path.split(os.pathsep):
+        path = '/usr/local/bin' + os.pathsep + path
     subprocess.run(command, check=True, timeout=900, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    env={k: v for k, v in os.environ.items() if k in (
-                       'PATH', 'PYTHONPATH', 'HOME', 'LANG', 'SSL_CERT_FILE')}
-                   | {'HARNESS_API_KEY': key, 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
+                       'PYTHONPATH', 'HOME', 'LANG', 'SSL_CERT_FILE')}
+                   | {'PATH': path, 'HARNESS_API_KEY': key, 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1'})
     return snapshot(root, case, modes)
 
 
