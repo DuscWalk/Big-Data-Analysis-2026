@@ -76,10 +76,30 @@ def checked_usage(raw):
     return {k: raw[k] for k in USAGE}
 
 
+def parse_answer_rows(text):
+    if not isinstance(text, str):
+        raise ValueError('not string')
+    body = text.strip()
+    if body.startswith('```'):
+        lines = body.splitlines()
+        if len(lines) >= 2 and lines[-1].strip().startswith('```'):
+            body = '\n'.join(lines[1:-1]).strip()
+    try:
+        return json.loads(body)
+    except ValueError:
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        if not lines:
+            raise
+        items = [json.loads(line) for line in lines]
+        if all(isinstance(item, dict) for item in items):
+            return items
+        raise
+
+
 def check_answer(text, expected):
     # An incorrect model answer is an experimental observation, not a reason to edit a row.
     try:
-        actual = json.loads(text)
+        actual = parse_answer_rows(text)
     except (ValueError, TypeError):
         return ['invalid JSON']
     if not isinstance(actual, list) or len(actual) != len(expected):
