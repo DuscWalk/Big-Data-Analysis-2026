@@ -26,7 +26,8 @@
       <div class="intro-tools">
         <div class="segments" role="group" aria-label="结果来源">
           <button id="live-tab" aria-pressed="true" type="button">现场运行</button>
-          <button id="history-tab" aria-pressed="false" type="button">历史记录</button>
+          <button id="recent-tab" aria-pressed="false" type="button">最近运行</button>
+          <button id="history-tab" aria-pressed="false" type="button">报告基准</button>
         </div>
         <a id="pdf" class="button secondary" href="35.pdf" download="实验报告.pdf" hidden>下载实验报告</a>
       </div>
@@ -46,6 +47,7 @@
     </section>
     <aside id="job" hidden aria-live="polite"></aside>
     <p id="notice" class="note" role="status">正在连接服务器…</p>
+    <section id="recent" aria-label="最近运行" hidden></section>
     <section id="progress" class="columns" aria-label="进度" hidden></section>
     <div id="lab" hidden>
       <section class="score" aria-label="Token 用量">
@@ -64,6 +66,10 @@
         <div id="stages" class="segments" role="group" aria-label="选择步骤"></div>
         <div id="lanes" class="columns"></div>
         <p id="records" class="note"></p>
+      </section>
+      <section id="prompts" aria-label="实验提示词与工具定义">
+        <div class="heading"><h2>实验提示词与工具定义</h2><span class="note">直接读取自本次运行的实际请求记录，标准调用与 PTC 使用相同的系统与任务提示词</span></div>
+        <div id="prompt-body"></div>
       </section>
       <section id="evidence">
         <div class="heading"><h2>计算结果</h2><button id="csv" type="button" class="secondary">导出表格</button></div>

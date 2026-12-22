@@ -31,7 +31,9 @@ class HarnessWebTests(unittest.TestCase):
         page = client.get('/harness').text
         self.assertIn('调用轨迹', page)
         self.assertIn('id="live-tab" aria-pressed="true"', page)
+        self.assertIn('id="recent-tab" aria-pressed="false"', page)
         self.assertIn('id="history-tab" aria-pressed="false"', page)
+        self.assertIn('实验提示词与工具定义', page)
         self.assertFalse(client.get('/api/v1/harness').json()['live'])
         archive = json.loads((WEB / 'harness-archive.json').read_text())
         self.assertEqual(set(archive), set(CASES))
@@ -146,3 +148,30 @@ class HarnessWebTests(unittest.TestCase):
                 response = client.get(url + '/current', headers={'X-Harness-Ticket': body['ticket']})
                 self.assertEqual(response.json()['status'], 'running')
                 self.assertNotIn(code, response.text)
+
+    def test_recent_runs_list_and_detail_whitelist(self):
+        pair = json.loads((WEB / 'harness-archive.json').read_text())['2.1']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / 'demo-check01'
+            for mode in MODES:
+                folder = run_dir / f'2.1-{mode}'
+                (folder / 'Action').mkdir(parents=True)
+                dump(folder / 'Action/report.json', pair['reports']['Action'])
+                for name in ['request', 'result']:
+                    dump(folder / (name + '.json'), pair[mode][name])
+                dump(folder / 'answer.txt', pair[mode]['answer'])
+                (folder / 'trace.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in pair[mode]['trace']))
+            with patch.dict(os.environ, HARNESS_DEMO_ROOT=tmp, HARNESS_API_KEY='fixture', HARNESS_RUN_CODE='fake-demo-operator'):
+                client = self.client()
+            listed = client.get('/api/v1/harness/runs')
+            self.assertEqual(listed.status_code, 200)
+            items = listed.json()['items']
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]['id'], 'demo-check01')
+            self.assertEqual(items[0]['case'], '2.1')
+            detail = client.get('/api/v1/harness/runs/demo-check01')
+            self.assertEqual(detail.status_code, 200)
+            self.assertEqual(detail.json()['data']['reports'], pair['reports'])
+            self.assertEqual(client.get('/api/v1/harness/runs/not-a-demo').status_code, 404)
+            self.assertEqual(client.get('/api/v1/harness/runs/demo-..').status_code, 404)

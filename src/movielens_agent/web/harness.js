@@ -352,20 +352,44 @@
     for (const tr of $("table").querySelectorAll("tbody tr")) tr.onclick = event => { if (event.target.tagName !== "BUTTON") tr.querySelector("button").click(); };
     drill((list.find(r => r.status === "需复核") || list[0]).genre, false);
   }
-  function show(id, item = archive[id]) {
+  function renderPrompts() {
+    const first = arms()[0];
+    const prompt = first?.request?.prompt || [];
+    const sys = prompt.find(m => m.role === "system")?.content || "";
+    const usr = prompt.find(m => m.role === "user")?.content || "";
+    const grid = el("div", undefined, "prompt-grid");
+    const makeCard = (title, text, cls = "") => {
+      const card = el("article", undefined, `prompt-card${cls ? " " + cls : ""}`);
+      card.append(el("h3", title), el("p", text));
+      return card;
+    };
+    if (sys) grid.append(makeCard("系统提示词（System Prompt）", sys));
+    if (usr) grid.append(makeCard(`用户提示词（${caseName(task)}）`, usr));
+    const tools = el("div", undefined, "prompt-tools");
+    for (const arm of arms()) {
+      const fn = arm.request?.tool?.function;
+      if (!fn) continue;
+      const isPtc = arm.result.mode === "ptc";
+      tools.append(makeCard(`${names[arm.result.mode]}工具：${fn.name}`, fn.description || "", isPtc ? "ptc" : ""));
+    }
+    if (tools.childElementCount) grid.append(tools);
+    $("prompt-body").replaceChildren(grid);
+  }
+  function show(id, item = archive[id], sourceLabel = null) {
     stop();
     task = id;
     current = item;
     const historical = current === archive[id];
     buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.case === id)));
     $("all").hidden = !historical;
-    $("source").textContent = historical ? "历史记录" : "本次运行，已完成";
-    $("notice").textContent = historical ? "第 35 组的正式实验记录。" : "";
+    $("source").textContent = historical ? "报告基准" : (sourceLabel || "本次运行，已完成");
+    $("notice").textContent = historical ? "第 35 组的正式实验记录（对应提交报告 35.pdf）。" : "";
     $("lab").hidden = false;
     totals();
     timeline();
     step(0);
     records();
+    renderPrompts();
     evidence();
     fit();
   }
@@ -400,7 +424,7 @@
     const csv = lines.map(line => line.map(v => `"${String(v).replaceAll('"', '""')}"`).join(",")).join("\r\n");
     const a = el("a");
     a.href = URL.createObjectURL(new Blob(["﻿", csv], {type: "text/csv;charset=utf-8"}));
-    a.download = `${caseName(task)}-${current === archive[task] ? "历史记录" : "现场结果"}.csv`;
+    a.download = `${caseName(task)}-${current === archive[task] ? "报告基准" : "现场结果"}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
