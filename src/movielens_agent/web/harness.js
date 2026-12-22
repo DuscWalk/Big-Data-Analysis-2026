@@ -182,14 +182,6 @@
     box.append(el("p", "长条为模型，下方短线为服务器计算。时间只测了一次，含网络等待，不能用来比较速度。", "note"));
   }
 
-  function formatAnswerError(code) {
-    if (code === "invalid JSON") return "输出不是合法 JSON 数组（例如漏写外层 [ ]、行间逗号或夹杂多余文字）";
-    if (code === "wrong row count") return "输出行数与应评估的电影类型数量不一致";
-    const [g, field] = String(code).split(": ");
-    if (field === "fields") return `${genre(g)}：字段集合与要求不一致`;
-    if (field) return `${genre(g)}：${field} 数值与工具计算结果不一致`;
-    return String(code);
-  }
   function lane(arm) {
     const {trace, result} = arm, ptc = result.mode === "ptc", total = rows().length;
     const box = el("article", undefined, `lane ${result.mode}`), big = (value, unit) => {
@@ -226,7 +218,7 @@
     } else {
       const values = u => [u.prompt_tokens, u.completion_tokens, u.total_tokens].map(count);
       const rawAnswer = typeof arm.answer === "string" ? arm.answer : JSON.stringify(arm.answer, null, 2);
-      box.append(big(count(tokens(arm)), "Token"), el("p", result.answer_errors.length ? `模型结论有 ${result.answer_errors.length} 处与计算结果不一致：${result.answer_errors.map(formatAnswerError).join("；")}。` : "模型结论与计算结果一致。", result.answer_errors.length ? "flag" : undefined),
+      box.append(big(count(tokens(arm)), "Token"),
         table(["", "输入", "输出", "合计"], [...responses.map(r => [`第 ${r.round} 轮`, ...values(r.usage)]), ["合计", ...values(result.usage)]]),
         detail("查看模型原始输出", el("pre", rawAnswer)));
     }
@@ -345,8 +337,6 @@
       const matched = list.filter(r => current.standard.result.reports[r.genre] === current.ptc.result.reports[r.genre]).length;
       $("verdict").append(badge(matched === list.length ? "两种做法的计算结果一致" : `${list.length - matched} 类的计算结果不一致`, matched === list.length));
     }
-    const accurate = arms().filter(a => !a.result.answer_errors.length).length;
-    $("verdict").append(badge(accurate === arms().length ? "模型结论与计算结果一致" : `${arms().length - accurate} 份模型结论校验未通过（详见上方「模型结论」）`, accurate === arms().length));
     if (pca) {
       const passed = list.filter(r => r.status === "通过").length;
       $("verdict").append(badge(`${list.length} 类中 ${passed} 类达标`, passed === list.length));

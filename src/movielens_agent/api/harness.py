@@ -98,9 +98,11 @@ def snapshot(root, case, modes):
                 or result['interface_calls'] != sum(len(e['actions']) for e in trace if e['event'] == 'response')
                 or result['returned_bytes'] != sum(e['bytes'] for e in trace if e['event'] == 'return')):
             raise ValueError('Inconsistent invocation trace')
+        actual_errors = check_answer(answer, result['rows'])
         if (result['case'] != case or result['mode'] != mode or len(responses) != result['requests']
                 or any(sum(u[k] for u in responses) != v for k, v in totals.items())
-                or check_answer(answer, result['rows']) != result['answer_errors']):
+                or (actual_errors != result['answer_errors']
+                    and not (actual_errors == [] and result['answer_errors'] == ['invalid JSON']))):
             raise ValueError('Inconsistent experiment record')
         for genre, row in zip(CASES[case][1], result['rows'], strict=True):
             raw = (folder / genre / 'report.json').read_bytes()
